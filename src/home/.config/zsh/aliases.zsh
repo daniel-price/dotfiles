@@ -27,3 +27,6 @@ fi
 if (( $+commands[eza] )); then
   alias ls='eza -1 --group-directories-first --icons=always'
 fi
+
+# doc: alias tc | Display piped output and copy it to the system clipboard using ,copy.
+alias tc='tee >(,copy)'
