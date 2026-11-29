@@ -53,7 +53,7 @@ add_environment() {
 
 main() {
     if [[ "${1:-}" == --help || "${1:-}" == -h ]]; then
-        printf '%s\n' 'Usage: ,profiles' 'Discover and add personal profiles owned by your authenticated GitHub account.'
+        printf '%s\n' 'Usage: ,profiles' 'Discover, add and update personal profiles owned by your authenticated GitHub account.'
         return
     fi
     [[ $# -eq 0 ]] || die 'Unexpected argument. Use --help.'
@@ -72,7 +72,7 @@ main() {
     ') || die 'Could not discover profiles.'
     repos=$(printf '%s\n' "$repos" | awk -v owner="$owner" 'index($0, owner "/") == 1' | sort -u)
     [[ -n "$repos" ]] || { log 'No matching personal profile repositories found.'; return; }
-    selected=$(printf '%s\n' "$repos" | gum choose --no-limit --header 'Select personal profiles to add (space to toggle, enter to confirm)') || return 0
+    selected=$(printf '%s\n' "$repos" | gum choose --no-limit --header 'Select personal profiles to add or update (space to toggle, enter to confirm)') || return 0
     [[ -n "$selected" ]] || return 0
     while IFS= read -r repo <&3; do
         [[ "$repo" == "$owner/"* && "${repo#*/}" =~ ^\.dotfiles-profile-personal(-[a-z0-9]+)*$ ]] || die 'Invalid selection.'
@@ -86,7 +86,15 @@ main() {
                 "https://github.com/$repo.git" | "https://github.com/$repo" | "git@github.com:$repo.git") ;;
                 *) die "Existing checkout has a different origin: $target" ;;
             esac
-            log "Using existing checkout without updating it: $target"
+            if confirm "Update existing profile $name from origin (fast-forward only)?"; then
+                local current_branch status
+                current_branch=$(git -C "$target" symbolic-ref --quiet --short HEAD) || die "Profile is on a detached HEAD: $target"
+                status=$(git -C "$target" status --porcelain) || die "Could not check profile status: $target"
+                [[ -z "$status" ]] || die "Profile has local changes; commit or stash them before updating: $target"
+                git -C "$target" pull --ff-only --no-rebase --no-autostash origin "$current_branch" || die "Profile update failed: $target"
+            else
+                log "Using existing checkout without updating it: $target"
+            fi
         else
             confirm "Clone $repo into $target?" || continue
             mkdir -p "$config_dir/conf.d"
