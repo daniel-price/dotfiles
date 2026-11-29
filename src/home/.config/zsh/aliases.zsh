@@ -25,11 +25,5 @@ if (( $+commands[eza] )); then
   alias ls='eza -1 --group-directories-first --icons=always'
 fi
 
-# doc: alias tc | Display piped output and copy it to the system clipboard (macOS or Linux).
-if [[ "$OSTYPE" == darwin* ]] && (( $+commands[pbcopy] )); then
-  alias tc='tee >(pbcopy)'
-elif [[ -n "${WAYLAND_DISPLAY:-}" ]] && (( $+commands[wl-copy] )); then
-  alias tc='tee >(wl-copy)'
-elif (( $+commands[xclip] )); then
-  alias tc='tee >(xclip -selection clipboard)'
-fi
+# doc: alias tc | Display piped output and copy it to the system clipboard using ,copy.
+alias tc='tee >(,copy)'
