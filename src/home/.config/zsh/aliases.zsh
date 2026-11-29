@@ -4,8 +4,11 @@
 alias ..='cd ..'
 alias ...='cd ../..'
 alias ....='cd ../../..'
+alias ~='cd ~'
 
 alias g='git'
+alias v='nvim'
+alias r='bin/rails'
 alias zj='zellij'
 alias za='zellij action'
 alias zar='zellij action rename-tab'
