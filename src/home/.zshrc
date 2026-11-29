@@ -36,6 +36,16 @@ elif [[ -x "$HOME/.local/bin/mise" ]]; then
   eval "$("$HOME/.local/bin/mise" activate zsh)"
 fi
 
+# doc: option sharehistory | Persist and share command history across interactive shells and panes.
+if [[ -o interactive ]]; then
+  # Preserve the history file and retention used by the previous configuration.
+  HISTFILE="$HOME/.zsh_history"
+  HISTSIZE=10000000
+  SAVEHIST=10000000
+  setopt sharehistory histignorespace
+  unsetopt incappendhistory incappendhistorytime histreduceblanks
+fi
+
 # Zoxide must initialize before its bookmark wrapper.
 if (( $+commands[zoxide] )); then
   eval "$(zoxide init zsh)"
@@ -84,4 +94,9 @@ if [[ -o interactive ]]; then
     source "$_dotfiles_autosuggestions"
   fi
   unset _dotfiles_autosuggestions
+fi
+
+# doc: key Ctrl+R | Search local Atuin command history when installed; Up retains native Zsh history.
+if [[ -o interactive ]] && (( $+commands[atuin] )); then
+  eval "$(atuin init zsh --disable-up-arrow)"
 fi
