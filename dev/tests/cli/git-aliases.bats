@@ -1,0 +1,86 @@
+#!/usr/bin/env bats
+
+setup() {
+  export GIT_CONFIG_NOSYSTEM=1
+  export GIT_CONFIG_GLOBAL="$BATS_TEST_DIRNAME/../../../src/home/.config/git/config"
+  export GIT_AUTHOR_NAME=Test GIT_AUTHOR_EMAIL=test@example.invalid
+  export GIT_COMMITTER_NAME=Test GIT_COMMITTER_EMAIL=test@example.invalid
+  git init -q --bare --initial-branch=trunk "$BATS_TEST_TMPDIR/origin"
+  git init -q --initial-branch=trunk "$BATS_TEST_TMPDIR/repo"
+  cd "$BATS_TEST_TMPDIR/repo"
+  printf 'initial\n' >"tracked file.txt"
+  git add .
+  git commit -qm initial
+  git remote add origin "$BATS_TEST_TMPDIR/origin"
+  git push -qu origin trunk
+  git remote set-head origin trunk
+  git switch -qc topic
+}
+
+@test "commit aliases stage changes and amend messages" {
+  printf 'second\n' >>"tracked file.txt"
+  git acm "second commit"
+  [ "$(git log -1 --format=%s)" = "second commit" ]
+  printf 'third\n' >>"tracked file.txt"
+  git aca
+  [ "$(git show HEAD:'tracked file.txt')" = $'initial\nsecond\nthird' ]
+  git amend "amended message"
+  [ "$(git log -1 --format=%s)" = "amended message" ]
+}
+
+@test "search, alias listing and recent branch aliases work" {
+  run git find "TRACKED FILE"
+  [ "$status" -eq 0 ]
+  [ "$output" = "tracked file.txt" ]
+  run git la
+  [ "$status" -eq 0 ]
+  [[ "$output" == *alias.rbih* ]]
+  run git lb
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"topic - initial"* ]]
+  run git searchDiffLog initial
+  [ "$status" -eq 0 ]
+  [[ "$output" == *initial* ]]
+}
+
+@test "diff and rebase use the remote default branch, not a hardcoded main" {
+  [ "$(git default-branch)" = origin/trunk ]
+  printf 'topic change\n' >>"tracked file.txt"
+  git acm "topic change"
+  run git dm
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"+topic change"* ]]
+  git switch -q trunk
+  printf 'upstream\n' >upstream.txt
+  git acm upstream
+  git push -q origin trunk
+  git switch -q topic
+  git rbom
+  [ -f upstream.txt ]
+  GIT_SEQUENCE_EDITOR=: git rbih 1
+  run git rbih invalid
+  [ "$status" -eq 2 ]
+  git symbolic-ref --delete refs/remotes/origin/HEAD
+  run git dm
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"Default branch unknown"* ]]
+}
+
+@test "push and PR aliases use the current branch and gh CLI" {
+  git p
+  git --git-dir="$BATS_TEST_TMPDIR/origin" show-ref --verify refs/heads/topic
+  mkdir "$BATS_TEST_TMPDIR/bin"
+  cat >"$BATS_TEST_TMPDIR/bin/gh" <<'SH'
+#!/bin/sh
+printf '%s\n' "$*"
+SH
+  chmod +x "$BATS_TEST_TMPDIR/bin/gh"
+  export PATH="$BATS_TEST_TMPDIR/bin:$PATH"
+  run git pu
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"pr create --web"* ]]
+  [ "$(git rev-parse --abbrev-ref '@{upstream}')" = origin/topic ]
+  run git pr
+  [ "$status" -eq 0 ]
+  [ "$output" = "pr view --web" ]
+}

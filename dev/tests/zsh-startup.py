@@ -48,10 +48,10 @@ with tempfile.TemporaryDirectory(prefix="dotfiles-zsh-startup-") as temporary:
                  overrides={"MISE_GLOBAL_CONFIG_FILE": "/tmp/custom-mise.toml"})
     assert custom.returncode == 0 and "MISE=/tmp/custom-mise.toml" in custom.stdout
 
-    aliases = run("alias zj za zar g; print -r -- ZSH_READY")
+    aliases = run("alias zj za zar g v r; alias '~'; print -r -- ZSH_READY")
     assert aliases.returncode == 0, aliases.stdout
     for snippet in ("zj=zellij", "za='zellij action'", "zar='zellij action rename-tab'",
-                    "g=git", "ZSH_READY"):
+                    "g=git", "v=nvim", "r=bin/rails", "cd ~", "ZSH_READY"):
         assert snippet in aliases.stdout, (snippet, aliases.stdout)
 
     # With no theme checkout, startup should not source a missing file or
