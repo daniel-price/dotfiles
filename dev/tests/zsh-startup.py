@@ -4,6 +4,7 @@ import os
 import shutil
 import subprocess
 import tempfile
+import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -63,7 +64,6 @@ with tempfile.TemporaryDirectory(prefix="dotfiles-zsh-startup-") as temporary:
     # Real interactive startup (rather than sourcing after startup) must
     # preserve history and make it visible to a second shell before exit.
     history_env = dict(env, ZDOTDIR=str(home))
-    (home / ".zsh_history").write_text("print -r -- old_history_marker\n")
     history = run(
         '[[ "$HISTFILE" == "$HOME/.zsh_history" && '
         '-o sharehistory && -o histignorespace && '
@@ -71,6 +71,7 @@ with tempfile.TemporaryDirectory(prefix="dotfiles-zsh-startup-") as temporary:
         interactive=True,
     )
     assert history.returncode == 0, history.stdout
+    (home / ".zsh_history").write_text("print -r -- old_history_marker\n")
     first = subprocess.Popen(
         [zsh, "-i"], env=history_env, stdin=subprocess.PIPE,
         stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
@@ -80,7 +81,6 @@ with tempfile.TemporaryDirectory(prefix="dotfiles-zsh-startup-") as temporary:
         first.stdin.flush()
         # SHARE_HISTORY writes the event before command execution. Poll a
         # bounded interval without closing the first interactive shell.
-        import time
         for _ in range(100):
             if "shared_history_marker" in (home / ".zsh_history").read_text():
                 break
@@ -88,8 +88,8 @@ with tempfile.TemporaryDirectory(prefix="dotfiles-zsh-startup-") as temporary:
         else:
             raise AssertionError("Live shell did not persist command history")
         second = subprocess.run(
-            [zsh, "-ic", "fc -l -n 1"], env=history_env,
-            stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+            [zsh, "-i"], env=history_env,
+            input="fc -l -n || exit 1\nexit 0\n", stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT, text=True, timeout=15,
         )
         assert second.returncode == 0, second.stdout
