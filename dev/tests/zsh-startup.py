@@ -4,6 +4,7 @@ import os
 import shutil
 import subprocess
 import tempfile
+import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -59,6 +60,61 @@ with tempfile.TemporaryDirectory(prefix="dotfiles-zsh-startup-") as temporary:
     absent = run("print -r -- ZSH_READY", interactive=True)
     assert absent.returncode == 0 and "ZSH_READY" in absent.stdout, absent.stdout
     assert "no such file" not in absent.stdout.lower(), absent.stdout
+
+    # Real interactive startup (rather than sourcing after startup) must
+    # preserve history and make it visible to a second shell before exit.
+    history_env = dict(env, ZDOTDIR=str(home))
+    history = run(
+        '[[ "$HISTFILE" == "$HOME/.zsh_history" && '
+        '-o sharehistory && -o histignorespace && '
+        '$HISTSIZE -ge $SAVEHIST && $SAVEHIST -gt 0 ]]',
+        interactive=True,
+    )
+    assert history.returncode == 0, history.stdout
+    (home / ".zsh_history").write_text("print -r -- old_history_marker\n")
+    first = subprocess.Popen(
+        [zsh, "-i"], env=history_env, stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+    )
+    try:
+        first.stdin.write("print -r -- shared_history_marker\n")
+        first.stdin.flush()
+        # SHARE_HISTORY writes the event before command execution. Poll a
+        # bounded interval without closing the first interactive shell.
+        for _ in range(100):
+            if "shared_history_marker" in (home / ".zsh_history").read_text():
+                break
+            time.sleep(0.05)
+        else:
+            raise AssertionError("Live shell did not persist command history")
+        second = subprocess.run(
+            [zsh, "-i"], env=history_env,
+            input="fc -l -n || exit 1\nexit 0\n", stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT, text=True, timeout=15,
+        )
+        assert second.returncode == 0, second.stdout
+        assert "old_history_marker" in second.stdout, second.stdout
+        assert "shared_history_marker" in second.stdout, second.stdout
+    finally:
+        first.terminate()
+        first.communicate(timeout=15)
+
+    # Atuin is optional, runs only interactively, and leaves Up to Zsh.
+    bin_dir = home / ".local/bin"
+    bin_dir.mkdir(parents=True, exist_ok=True)
+    atuin = bin_dir / "atuin"
+    atuin.write_text(
+        '#!/bin/sh\n'
+        '[ "$*" = "init zsh --disable-up-arrow" ] || exit 1\n'
+        'printf "typeset -g _DOTFILES_ATUIN_LOADED=yes\\n"\n'
+    )
+    atuin.chmod(0o755)
+    atuin_loaded = run(
+        'print -r -- "ATUIN=${_DOTFILES_ATUIN_LOADED:-off}"', interactive=True,
+    )
+    assert "ATUIN=yes" in atuin_loaded.stdout, atuin_loaded.stdout
+    atuin_absent = run('print -r -- "ATUIN=${_DOTFILES_ATUIN_LOADED:-off}"')
+    assert "ATUIN=off" in atuin_absent.stdout, atuin_absent.stdout
 
     # A fake theme at the declared location witnesses the source order.
     theme_dir = home / ".local/share/dotfiles/powerlevel10k"
