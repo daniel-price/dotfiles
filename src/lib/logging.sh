@@ -117,10 +117,25 @@ logging_spin() (
     return "$status"
 )
 
+# Read only the current step's output, not previous log entries. Bound both
+# lines and bytes, and strip terminal control characters before displaying it.
+logging_failure_tail() {
+    local start=$1 end
+    end=$(wc -c <"$DOTFILES_LOG_FILE") || return 1
+    ((end > start)) || return 0
+    if ((end - start > 8192)); then
+        start=$((end - 8192))
+    fi
+    tail -c "+$((start + 1))" "$DOTFILES_LOG_FILE" |
+        tail -n 10 |
+        LC_ALL=C tr -d '\000-\010\013-\037\177'
+}
+
 # Private steps do not log or echo subprocess output, even in verbose mode.
 # Never wrap a command that needs the terminal for input (sudo/chsh/prompts).
 run_step() {
     local private=false terminal_input=false description status=0 line_end=$'\n'
+    local output_start=-1 diagnostics='' line
     local -a pipeline_status
     case "${1:-}" in
     --sensitive)
@@ -148,6 +163,9 @@ run_step() {
         "$@" </dev/null >/dev/null 2>&1 || status=$?
     else
         printf '\n=== %s: %s ===\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$description" >>"$DOTFILES_LOG_FILE" || return 2
+        if [[ "${DOTFILES_VERBOSE:-false}" != true ]]; then
+            output_start=$(wc -c <"$DOTFILES_LOG_FILE") || output_start=-1
+        fi
         if [[ "$terminal_input" == true ]]; then
             if [[ -t 1 && "${DOTFILES_VERBOSE:-false}" != true ]]; then
                 printf '… %s\n' "$description"
@@ -178,6 +196,9 @@ run_step() {
         else
             "$@" </dev/null >>"$DOTFILES_LOG_FILE" 2>&1 || status=$?
         fi
+        if ((status != 0 && output_start >= 0)); then
+            diagnostics=$(logging_failure_tail "$output_start") || diagnostics=''
+        fi
         printf '[exit %s]\n' "$status" >>"$DOTFILES_LOG_FILE" || warn 'Could not finish writing the step log.'
     fi
     # Explicit CRLF also works when terminal ONLCR is disabled.
@@ -191,6 +212,11 @@ run_step() {
             status_line 31 2 "✗ $description failed (exit $status)." "$line_end"
         else
             status_line 31 2 "✗ $description failed (exit $status). Log: $DOTFILES_LOG_FILE" "$line_end"
+        fi
+        if [[ -n "$diagnostics" ]]; then
+            while IFS= read -r line; do
+                printf '  | %s%s' "$line" "$line_end" >&2 || :
+            done <<<"$diagnostics"
         fi
     fi
     return "$status"

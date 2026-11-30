@@ -40,7 +40,7 @@ setup() {
   ' _ "$LOGGING"
   [ "$status" -eq 7 ]
   [[ "$output" == *'Broken tool failed (exit 7)'* ]]
-  [[ "$output" != *'expected failure'* ]]
+  [[ "$output" == *'  | expected failure'* ]]
   [[ "$output" == *'Log:'* ]]
   log=$(find "$STATE/dotfiles/logs" -type f -print -quit)
   grep -q 'expected failure' "$log"
@@ -92,7 +92,7 @@ setup() {
   ' _ "$LOGGING"
   [ "$status" -eq 9 ]
   [[ "$output" != *previous-step-output* ]]
-  [[ "$output" != *current-failure* ]]
+  [[ "$output" == *'  | current-failure'* ]]
   log=$(find "$STATE/dotfiles/logs" -type f -print -quit)
   grep -q 'current-failure' "$log"
   [[ "$output" == *'✗ Second'* ]]
@@ -392,4 +392,55 @@ SH
   [ "$status" -eq 7 ]
   [[ "$output" == *'✗ Bootstrap failed (exit 7).'* ]]
   [[ "$output" != *$'\033['* ]]
+}
+
+@test "failed quiet steps display only the last ten lines and keep the full log" {
+  run env XDG_STATE_HOME="$STATE" DOTFILES_VERBOSE=false bash -c '
+    set -euo pipefail
+    source "$1"
+    run_step "Broken tool" bash -c "for ((i=1; i<=12; i++)); do printf \"diagnostic-%02d\\n\" \"\$i\" >&2; done; exit 19"
+  ' _ "$LOGGING"
+  [ "$status" -eq 19 ]
+  [[ "$output" != *diagnostic-01* ]]
+  [[ "$output" != *diagnostic-02* ]]
+  [[ "$output" == *'  | diagnostic-03'* ]]
+  [[ "$output" == *'  | diagnostic-12'* ]]
+  [ "$(grep -c '^  | ' <<<"$output")" -eq 10 ]
+  log=$(find "$STATE/dotfiles/logs" -type f -print -quit)
+  grep -q diagnostic-01 "$log"
+  grep -q diagnostic-12 "$log"
+}
+
+@test "verbose failures do not repeat diagnostics" {
+  run env XDG_STATE_HOME="$STATE" DOTFILES_VERBOSE=true bash -c '
+    set -euo pipefail
+    source "$1"
+    run_step "Broken tool" bash -c "echo verbose-error >&2; exit 8"
+  ' _ "$LOGGING"
+  [ "$status" -eq 8 ]
+  [ "$(grep -c verbose-error <<<"$output")" -eq 1 ]
+  [[ "$output" != *'  | '* ]]
+}
+
+@test "quiet failure diagnostics remove terminal controls and handle missing final newline" {
+  run env XDG_STATE_HOME="$STATE" DOTFILES_VERBOSE=false bash -c '
+    set -euo pipefail
+    source "$1"
+    run_step "Broken tool" bash -c "printf \"\\033[2Jfailure\" >&2; exit 4"
+  ' _ "$LOGGING"
+  [ "$status" -eq 4 ]
+  [[ "$output" == *failure* ]]
+  [[ "$output" != *$'\033'* ]]
+}
+
+@test "a silent failure does not replay earlier output" {
+  run env XDG_STATE_HOME="$STATE" DOTFILES_VERBOSE=false bash -c '
+    set -euo pipefail
+    source "$1"
+    run_step "First" echo previous-step-output
+    run_step "Second" bash -c "exit 6"
+  ' _ "$LOGGING"
+  [ "$status" -eq 6 ]
+  [[ "$output" != *previous-step-output* ]]
+  [[ "$output" != *'  | '* ]]
 }
