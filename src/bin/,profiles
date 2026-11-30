@@ -63,6 +63,23 @@ edit_environment() {
     mv -f "$tmp" "$rc" || { rm -f "$tmp"; return 1; }
 }
 
+# Keep machine-local authentication separate from profile-managed ~/.gitconfig.
+configure_github_credentials() {
+    local git_dir="${XDG_CONFIG_HOME:-$HOME/.config}/git" config
+    config="$git_dir/config"
+    if [[ -n "${GIT_CONFIG_GLOBAL:-}" ]]; then
+        warn 'GIT_CONFIG_GLOBAL is set; configure GitHub credentials manually.'
+        return 0
+    fi
+    if [[ -L "$git_dir" || -L "$config" || ( -e "$config" && ! -f "$config" ) ]]; then
+        warn "Refusing to modify a symlink or non-regular Git config: $config"
+        return 0
+    fi
+    confirm "Configure GitHub CLI as the Git credential helper for github.com ($config)?" || return 0
+    mkdir -p "$git_dir" || return 1
+    run_step --sensitive 'Configuring GitHub Git credentials' env GIT_CONFIG_GLOBAL="$config" gh auth setup-git --hostname github.com
+}
+
 # Determine enabled profiles using the machine-local selection, not checkout presence.
 enabled_profile() {
     jq -e --arg name "$2" 'index($name) != null' <<<"$1" >/dev/null
@@ -150,6 +167,7 @@ main() {
     rc="$config_dir/miserc.local.toml"
     owner=$(gh api --hostname github.com user --jq .login 2>>"$DOTFILES_LOG_FILE") || die 'Authenticate with gh auth login first.'
     [[ "$owner" =~ ^[A-Za-z0-9-]+$ ]] || die 'Invalid GitHub login.'
+    configure_github_credentials || die 'GitHub credential setup failed.'
     repos=$(gh api --hostname github.com --paginate 'user/repos?affiliation=owner&per_page=100' --jq '
         .[] | select(.archived == false and (.name | test("^\\.dotfiles-profile-personal(-[a-z0-9]+)*$"))) | .full_name
     ' 2>>"$DOTFILES_LOG_FILE") || die 'Could not discover profiles.'
