@@ -46,3 +46,37 @@ JSON
     run profile_symlink_targets /profile/mise.personal.toml <<<'{}'
     [ "$status" -ne 0 ]
 }
+
+@test "credential setup writes to machine-local Git config, not profile identity" {
+    export XDG_CONFIG_HOME="$BATS_TEST_TMPDIR/xdg"
+    unset GIT_CONFIG_GLOBAL
+    confirm() { return 0; }
+    run_step() {
+        [ "$1" = '--sensitive' ] || return 1
+        shift 2
+        [ "$*" = "env GIT_CONFIG_GLOBAL=$XDG_CONFIG_HOME/git/config gh auth setup-git --hostname github.com" ] || return 1
+        touch "$XDG_CONFIG_HOME/git/config"
+    }
+    configure_github_credentials
+    [ -f "$XDG_CONFIG_HOME/git/config" ]
+}
+
+@test "declined credential setup does not create a config directory" {
+    export XDG_CONFIG_HOME="$BATS_TEST_TMPDIR/xdg"
+    unset GIT_CONFIG_GLOBAL
+    confirm() { return 1; }
+    configure_github_credentials
+    [ ! -e "$XDG_CONFIG_HOME/git" ]
+}
+
+@test "credential setup refuses a symlinked config" {
+    export XDG_CONFIG_HOME="$BATS_TEST_TMPDIR/xdg"
+    unset GIT_CONFIG_GLOBAL
+    mkdir -p "$XDG_CONFIG_HOME/git"
+    touch "$BATS_TEST_TMPDIR/identity"
+    ln -s "$BATS_TEST_TMPDIR/identity" "$XDG_CONFIG_HOME/git/config"
+    confirm() { touch "$BATS_TEST_TMPDIR/prompted"; return 0; }
+    configure_github_credentials
+    [ ! -e "$BATS_TEST_TMPDIR/prompted" ]
+    [ ! -s "$BATS_TEST_TMPDIR/identity" ]
+}
