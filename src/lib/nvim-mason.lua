@@ -3,10 +3,14 @@
 require("lazy").load({ plugins = { "mason.nvim", "mason-lspconfig.nvim", "nvim-treesitter" } })
 
 local registry = require("mason-registry")
-local expected = LazyVim.opts("mason.nvim").ensure_installed or {}
+local expected = {}
+for _, name in ipairs(LazyVim.opts("mason.nvim").ensure_installed or {}) do
+  expected[name] = true
+end
 local failed = {}
 local all_packages
 local registry_error
+local deadline = vim.uv.now() + 600000
 
 registry:on("package:install:failed", function(package, err)
   failed[package.name] = tostring(err or "installation failed")
@@ -14,7 +18,11 @@ end)
 
 -- LazyVim refreshes the registry asynchronously before scheduling installations.
 -- Wait for the registry as well, so a fresh machine cannot appear idle too early.
-registry.refresh(function()
+registry.refresh(function(success)
+  if success == false then
+    registry_error = "could not refresh Mason registry"
+    return
+  end
   local ok, result = pcall(registry.get_all_packages)
   if ok then
     all_packages = result
@@ -23,9 +31,41 @@ registry.refresh(function()
   end
 end)
 
+local function wait_until(predicate)
+  return vim.wait(math.max(0, deadline - vim.uv.now()), predicate, 200)
+end
+
+local registry_ready = wait_until(function()
+  return all_packages ~= nil or registry_error ~= nil
+end)
+
+if registry_ready and not registry_error then
+  -- LazyVim computes the LSP installation list in nvim-lspconfig's config,
+  -- normally when the first file opens. Loading mason-lspconfig alone does
+  -- not run that config. Wait for the registry before resolving server names.
+  require("lazy").load({ plugins = { "nvim-lspconfig" } })
+  local servers = require("mason-lspconfig.settings").current.ensure_installed
+  local mapping = require("mason-lspconfig.mappings").get_mason_map().lspconfig_to_package
+  assert(type(servers) == "table" and type(mapping) == "table", "Unsupported Mason LSP configuration API")
+  for _, identifier in ipairs(servers) do
+    local server = require("mason-core.package").Parse(identifier)
+    local name = mapping[server]
+    if name then
+      expected[name] = true
+    else
+      failed[identifier] = "LSP server has no Mason package mapping"
+    end
+  end
+
+  -- mason-lspconfig intentionally skips automatic installation in headless
+  -- sessions. Run its configured installer explicitly (including version
+  -- suffixes); it skips packages already installed or being installed.
+  require("mason-lspconfig.features.ensure_installed")()
+end
+
 local function pending()
   local names = {}
-  for _, name in ipairs(expected) do
+  for name in pairs(expected) do
     local ok, package = pcall(registry.get_package, name)
     if not ok then
       failed[name] = "package not found in Mason registry"
@@ -33,15 +73,13 @@ local function pending()
       names[#names + 1] = name
     end
   end
+  table.sort(names)
   return names
 end
 
 local idle_since
 local last_progress = vim.uv.now()
-local finished = vim.wait(600000, function()
-  if registry_error or not all_packages then
-    return registry_error ~= nil
-  end
+local finished = registry_ready and (registry_error ~= nil or wait_until(function()
 
   local remaining = pending()
   if vim.uv.now() - last_progress >= 10000 then
@@ -68,11 +106,11 @@ local finished = vim.wait(600000, function()
   -- Let deferred install callbacks run before declaring the session idle.
   idle_since = idle_since or vim.uv.now()
   return vim.uv.now() - idle_since >= 1000
-end, 200)
+end))
 
 local missing = {}
 if all_packages then
-  for _, name in ipairs(expected) do
+  for name in pairs(expected) do
     local ok, package = pcall(registry.get_package, name)
     if not ok or not package:is_installed() then
       missing[#missing + 1] = name
