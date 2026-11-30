@@ -2,7 +2,11 @@
 # Sourced helper: caller owns shell options. Only wrap noninteractive, nonsecret commands.
 
 logging_init() {
-    local state_dir log_dir
+    local state_dir log_dir scope=${DOTFILES_LOG_SCOPE:-bootstrap}
+    case "$scope" in
+    bootstrap | profiles) ;;
+    *) return 1 ;;
+    esac
     state_dir=${XDG_STATE_HOME:-${HOME:?}/.local/state}
     log_dir="$state_dir/dotfiles/logs"
     (
@@ -12,14 +16,14 @@ logging_init() {
     [[ -d "$log_dir" && ! -L "$log_dir" && -O "$log_dir" ]] || return 1
     chmod 700 "$log_dir" || return 1
     if [[ -n "${DOTFILES_LOG_FILE:-}" ]]; then
-        [[ "$DOTFILES_LOG_FILE" == "$log_dir"/bootstrap-* && -f "$DOTFILES_LOG_FILE" &&
+        [[ "$DOTFILES_LOG_FILE" == "$log_dir"/"$scope"-* && -f "$DOTFILES_LOG_FILE" &&
             ! -L "$DOTFILES_LOG_FILE" && -O "$DOTFILES_LOG_FILE" && -w "$DOTFILES_LOG_FILE" ]] || return 1
         chmod 600 "$DOTFILES_LOG_FILE"
         return $?
     fi
     DOTFILES_LOG_FILE=$(
         umask 077
-        mktemp "$log_dir/bootstrap-$(date +%Y%m%d-%H%M%S)-XXXXXX"
+        mktemp "$log_dir/$scope-$(date +%Y%m%d-%H%M%S)-XXXXXX"
     ) || return 1
     export DOTFILES_LOG_FILE
 }
@@ -119,7 +123,7 @@ run_step() {
     }
     shift
     logging_init || {
-        printf '✗ Cannot initialise the private bootstrap log.\n' >&2
+        printf '✗ Cannot initialise the private dotfiles log.\n' >&2
         return 2
     }
     if [[ "$private" == true ]]; then

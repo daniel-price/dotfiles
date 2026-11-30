@@ -5,6 +5,8 @@ set -euo pipefail
 ROOT=$(git -C "$(dirname "${BASH_SOURCE[0]}")" rev-parse --show-toplevel)
 # shellcheck source=src/lib/common.sh
 source "$ROOT/src/lib/common.sh"
+# shellcheck source=src/lib/logging.sh
+source "$ROOT/src/lib/logging.sh"
 
 # Keep the machine-local selection in its documented simple format.
 add_environment() {
@@ -52,26 +54,39 @@ add_environment() {
 }
 
 main() {
-    if [[ "${1:-}" == --help || "${1:-}" == -h ]]; then
-        printf '%s\n' 'Usage: ,profiles' 'Discover, add and update personal profiles owned by your authenticated GitHub account.'
-        return
-    fi
-    [[ $# -eq 0 ]] || die 'Unexpected argument. Use --help.'
+    export DOTFILES_VERBOSE=false
+    local arg
+    for arg in "$@"; do
+        case "$arg" in
+        -v | --verbose) DOTFILES_VERBOSE=true ;;
+        -h | --help)
+            printf '%s\n' 'Usage: ,profiles [-v|--verbose]' \
+                'Discover, add and update personal profiles owned by your authenticated GitHub account.' \
+                '--verbose: show full third-party command output.'
+            return
+            ;;
+        *) die 'Unexpected argument. Use --help.' ;;
+        esac
+    done
     [[ -t 0 && -t 1 ]] || die 'An interactive terminal is required.'
     local tool owner repos selected repo name target manifest config_dir rc
     local added=false
     for tool in git gh gum mise jq; do
         command -v "$tool" >/dev/null || die "$tool is required; run Base bootstrap first."
     done
+    DOTFILES_LOG_SCOPE=profiles
+    unset DOTFILES_LOG_FILE
+    logging_init || die 'Could not create a private profiles log.'
+    DOTFILES_GUM=$(command -v gum)
     config_dir="${XDG_CONFIG_HOME:-$HOME/.config}/mise"
     rc="$config_dir/miserc.local.toml"
-    owner=$(gh api --hostname github.com user --jq .login) || die 'Authenticate with gh auth login first.'
+    owner=$(gh api --hostname github.com user --jq .login 2>>"$DOTFILES_LOG_FILE") || die 'Authenticate with gh auth login first.'
     [[ "$owner" =~ ^[A-Za-z0-9-]+$ ]] || die 'Invalid GitHub login.'
     repos=$(gh api --hostname github.com --paginate 'user/repos?affiliation=owner&per_page=100' --jq '
         .[] | select(.archived == false and (.name | test("^\\.dotfiles-profile-personal(-[a-z0-9]+)*$"))) | .full_name
-    ') || die 'Could not discover profiles.'
+    ' 2>>"$DOTFILES_LOG_FILE") || die 'Could not discover profiles.'
     repos=$(printf '%s\n' "$repos" | awk -v owner="$owner" 'index($0, owner "/") == 1' | sort -u)
-    [[ -n "$repos" ]] || { log 'No matching personal profile repositories found.'; return; }
+    [[ -n "$repos" ]] || { warn 'No matching personal profile repositories found.'; return; }
     selected=$(printf '%s\n' "$repos" | gum choose --no-limit --header 'Select personal profiles to add or update (space to toggle, enter to confirm)') || return 0
     [[ -n "$selected" ]] || return 0
     while IFS= read -r repo <&3; do
@@ -91,34 +106,35 @@ main() {
                 current_branch=$(git -C "$target" symbolic-ref --quiet --short HEAD) || die "Profile is on a detached HEAD: $target"
                 status=$(git -C "$target" status --porcelain) || die "Could not check profile status: $target"
                 [[ -z "$status" ]] || die "Profile has local changes; commit or stash them before updating: $target"
-                git -C "$target" pull --ff-only --no-rebase --no-autostash origin "$current_branch" || die "Profile update failed: $target"
+                run_step --terminal-input "Updating profile $name" git -C "$target" pull --ff-only --no-rebase --no-autostash origin "$current_branch" ||
+                    die "Profile update failed: $target"
             else
                 log "Using existing checkout without updating it: $target"
             fi
         else
             confirm "Clone $repo into $target?" || continue
             mkdir -p "$config_dir/conf.d"
-            gh repo clone "$repo" "$target" || die 'Clone failed.'
+            run_step --terminal-input "Cloning profile $name" gh repo clone "$repo" "$target" || die 'Clone failed.'
         fi
         [[ -f "$manifest" && ! -L "$manifest" ]] || die "Expected regular profile manifest: $manifest"
         log "Review the checkout at $target before trusting it."
         confirm "Trust $manifest (may execute profile code)?" || continue
-        mise trust "$manifest" || die 'Trust failed.'
+        run_step "Trusting profile $name" mise trust "$manifest" || die 'Trust failed.'
         confirm "Add $name to $rc, preserving existing environments?" || continue
-        add_environment "$rc" "$name" || die 'Could not update selection.'
+        run_step "Selecting profile $name" add_environment "$rc" "$name" || die 'Could not update selection.'
         added=true
     done 3<<<"$selected"
     [[ "$added" == true ]] || return 0
 
-    mise -C / install --dry-run || die 'Tool preview failed.'
-    if confirm 'Install the previewed tools?'; then
-        mise -C / install || die 'Tool installation failed.'
+    preview_step mise -C / install --dry-run || die 'Tool preview failed.'
+    if confirm "Install the previewed tools (plan: $DOTFILES_LOG_FILE)?"; then
+        run_step 'Installing mise tools' mise -C / install || die 'Tool installation failed.'
     fi
-    mise -C / dot apply --dry-run || die 'Dotfile preview failed.'
-    if confirm 'Apply the previewed dotfiles (without forcing conflicts)?'; then
-        mise -C / dot apply || die 'Dotfile application failed.'
+    preview_step mise -C / dot apply --dry-run || die 'Dotfile preview failed.'
+    if confirm "Apply previewed dotfiles without forcing conflicts (plan: $DOTFILES_LOG_FILE)?"; then
+        run_step 'Applying mise dotfiles' mise -C / dot apply || die 'Dotfile application failed.'
     fi
-    log 'Start a new shell with exec zsh to activate the selection.'
+    printf '✓ Profile selection saved. Run exec zsh to activate.\n'
 }
 
 main "$@"

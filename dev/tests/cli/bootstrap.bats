@@ -36,3 +36,25 @@ setup() {
   [ "$status" -eq 0 ]
   [[ "$output" == *routine* ]]
 }
+
+@test "profiles help documents verbose mode" {
+  run "$BATS_TEST_DIRNAME/../../../src/bin/,profiles" --help
+  [ "$status" -eq 0 ]
+  [[ "$output" == *'--verbose'* ]]
+}
+
+@test "profiles share private step logging without bootstrap log names" {
+  run env XDG_STATE_HOME="$BATS_TEST_TMPDIR/state" bash -c '
+    unset DOTFILES_LOG_FILE
+    source "$1/src/lib/common.sh"
+    source "$1/src/lib/logging.sh"
+    DOTFILES_LOG_SCOPE=profiles
+    DOTFILES_VERBOSE=false
+    logging_init && run_step "Updating profile personal" echo routine-output &&
+      [[ "$DOTFILES_LOG_FILE" == "$XDG_STATE_HOME"/dotfiles/logs/profiles-* ]] &&
+      grep -q routine-output "$DOTFILES_LOG_FILE"
+  ' _ "$BATS_TEST_DIRNAME/../../.."
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"✓ Updating profile personal"* ]]
+  [[ "$output" != *routine-output* ]]
+}
