@@ -147,6 +147,55 @@ remove_profile() {
     return 0
 }
 
+# Fetch first, then approve only a real fast-forward of the reviewed commit.
+update_profile() {
+    local target=$1 name=$2 current_branch head upstream status
+    current_branch=$(git -C "$target" symbolic-ref --quiet --short HEAD) || die "Profile is on a detached HEAD: $target"
+    run_step --terminal-input "Fetching profile $name" git -C "$target" fetch --no-tags origin "$current_branch" || die "Profile fetch failed: $target"
+    head=$(git -C "$target" rev-parse HEAD) || die "Could not read profile HEAD: $target"
+    upstream=$(git -C "$target" rev-parse FETCH_HEAD) || die "Could not read fetched profile: $target"
+    if git -C "$target" merge-base --is-ancestor "$upstream" "$head"; then
+        if [[ "$head" == "$upstream" ]]; then
+            status_line 32 1 "✓ Profile $name is up to date"
+        else
+            log "Profile $name is ahead of origin; leaving local commits intact."
+        fi
+        return 1
+    fi
+    git -C "$target" merge-base --is-ancestor "$head" "$upstream" || die "Profile has diverged from origin: $target"
+    status=$(git -C "$target" status --porcelain) || die "Could not check profile status: $target"
+    [[ -z "$status" ]] || die "Profile has local changes; commit or stash them before updating: $target"
+    if ! confirm "Update existing profile $name from origin (fast-forward only)?"; then
+        log "Using existing checkout without updating it: $target"
+        pending=true
+        return 1
+    fi
+    run_step --terminal-input "Updating profile $name" git -C "$target" merge --ff-only --no-autostash "$upstream" || die "Profile update failed: $target"
+}
+
+# Match only an affirmative trust result for this checkout, never a parent or
+# an untrusted result. The environment selects the profile-specific manifest.
+profile_is_trusted() {
+    local target=$1 name=$2 manifest=$3 trust_status physical
+    physical=$(cd "$target" && pwd -P) || return 1
+    trust_status=$(NO_COLOR=1 MISE_ENV="$name" mise -C "$target" trust --show </dev/null 2>>"$DOTFILES_LOG_FILE") || return 1
+    printf '%s\n' "$trust_status" >>"$DOTFILES_LOG_FILE"
+    grep -Fxq -e "$target: trusted" -e "$physical: trusted" -e "$manifest: trusted" -e "$physical/${manifest##*/}: trusted" <<<"$trust_status"
+}
+
+# Capture a successful preview once. Only an exact no-op message suppresses
+# confirmation; unfamiliar output or warnings still require review.
+capture_profile_preview() {
+    local output status=0
+    output=$(NO_COLOR=1 "$@" </dev/null 2>&1) || status=$?
+    printf '%s\n' "$output" >>"$DOTFILES_LOG_FILE"
+    if [[ "$DOTFILES_VERBOSE" == true ]]; then
+        printf '%s\n' "$output" >&2
+    fi
+    printf '%s\n' "$output"
+    return "$status"
+}
+
 main() {
     export DOTFILES_VERBOSE=false
     local arg
@@ -164,7 +213,7 @@ main() {
     done
     [[ -t 0 && -t 1 ]] || die 'An interactive terminal is required.'
     local tool owner repos selected repo name target manifest config_dir rc
-    local changed=false enabled preselected='' operation
+    local changed=false pending=false enabled preselected='' operation preview
     local -a choose_args=(--no-limit --header 'Select desired personal profiles (space to toggle, enter to confirm)')
     for tool in git gh gum mise jq; do
         command -v "$tool" >/dev/null || die "$tool is required; run Base bootstrap first."
@@ -236,6 +285,8 @@ main() {
         [[ -f "$manifest" && ! -L "$manifest" ]] || die "Expected regular profile manifest: $manifest"
         if remove_profile "$rc" "$name" "$manifest"; then
             changed=true
+        else
+            pending=true
         fi
     done <<<"$repos"
 
@@ -246,42 +297,56 @@ main() {
         manifest="$target/mise.$name.toml"
         if [[ -e "$target" || -L "$target" ]]; then
             validate_checkout "$target" "$repo"
-            if confirm "Update existing profile $name from origin (fast-forward only)?"; then
-                local current_branch status
-                current_branch=$(git -C "$target" symbolic-ref --quiet --short HEAD) || die "Profile is on a detached HEAD: $target"
-                status=$(git -C "$target" status --porcelain) || die "Could not check profile status: $target"
-                [[ -z "$status" ]] || die "Profile has local changes; commit or stash them before updating: $target"
-                run_step --terminal-input "Updating profile $name" git -C "$target" pull --ff-only --no-rebase --no-autostash origin "$current_branch" ||
-                    die "Profile update failed: $target"
-            else
-                log "Using existing checkout without updating it: $target"
+            if update_profile "$target" "$name"; then
+                changed=true
             fi
         else
-            confirm "Clone $repo into $target?" || continue
+            confirm "Clone $repo into $target?" || { pending=true; continue; }
             mkdir -p "$config_dir/conf.d"
             run_step --terminal-input "Cloning profile $name" gh repo clone "$repo" "$target" || die 'Clone failed.'
+            changed=true
         fi
         [[ -f "$manifest" && ! -L "$manifest" ]] || die "Expected regular profile manifest: $manifest"
-        log "Review the checkout at $target before trusting it."
-        confirm "Trust $manifest (may execute profile code)?" || continue
-        run_step "Trusting profile $name" mise trust "$manifest" || die 'Trust failed.'
-        if ! enabled_profile "$enabled" "$name"; then
-            confirm "Add $name to $rc, preserving existing environments?" || continue
-            run_step "Selecting profile $name" edit_environment "$rc" add "$name" || die 'Could not update selection.'
+        if profile_is_trusted "$target" "$name" "$manifest"; then
+            status_line 32 1 "✓ Profile $name is trusted"
+        else
+            log "Review the checkout at $target before trusting it."
+            # Do not let a later mise command implicitly trust a declined profile.
+            confirm "Trust $manifest (may execute profile code)?" || return 0
+            run_step "Trusting profile $name" mise trust "$manifest" || die 'Trust failed.'
+            changed=true
         fi
-        changed=true
+        if ! enabled_profile "$enabled" "$name"; then
+            confirm "Add $name to $rc, preserving existing environments?" || { pending=true; continue; }
+            run_step "Selecting profile $name" edit_environment "$rc" add "$name" || die 'Could not update selection.'
+            changed=true
+        fi
     done 3<<<"$selected"
-    [[ "$changed" == true ]] || return 0
+    [[ "$changed" == true || -n "$selected" ]] || return 0
 
-    preview_step mise -C / install --dry-run || die 'Tool preview failed.'
-    if confirm "Install the previewed tools (plan: $DOTFILES_LOG_FILE)?"; then
+    preview=$(capture_profile_preview mise -C / install --dry-run) || die 'Tool preview failed.'
+    if [[ "$preview" == 'mise all tools are installed' ]]; then
+        status_line 32 1 '✓ All tools are installed'
+    elif confirm "Install the previewed tools (plan: $DOTFILES_LOG_FILE)?"; then
         run_step 'Installing mise tools' mise -C / install || die 'Tool installation failed.'
+        changed=true
+    else
+        pending=true
     fi
-    preview_step mise -C / dot apply --dry-run || die 'Dotfile preview failed.'
-    if confirm "Apply previewed dotfiles without forcing conflicts (plan: $DOTFILES_LOG_FILE)?"; then
+    preview=$(capture_profile_preview mise -C / dot apply --dry-run) || die 'Dotfile preview failed.'
+    if [[ "$preview" == 'mise files: all files are applied' ]]; then
+        status_line 32 1 '✓ All dotfiles are applied'
+    elif confirm "Apply previewed dotfiles without forcing conflicts (plan: $DOTFILES_LOG_FILE)?"; then
         run_step 'Applying mise dotfiles' mise -C / dot apply || die 'Dotfile application failed.'
+        changed=true
+    else
+        pending=true
     fi
-    printf '✓ Profile selection saved. Run exec zsh to activate.\n'
+    if [[ "$changed" == true ]]; then
+        status_line 32 1 '✓ Profile changes saved. Run exec zsh to activate.'
+    elif [[ "$pending" == false ]]; then
+        status_line 32 1 '✓ No changes required'
+    fi
 }
 
 if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then
