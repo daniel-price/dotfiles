@@ -398,7 +398,7 @@ SH
   run env XDG_STATE_HOME="$STATE" DOTFILES_VERBOSE=false bash -c '
     set -euo pipefail
     source "$1"
-    run_step "Broken tool" bash -c "for i in {01..12}; do echo diagnostic-\$i >&2; done; exit 19"
+    run_step "Broken tool" bash -c "for ((i=1; i<=12; i++)); do printf \"diagnostic-%02d\\n\" \"\$i\" >&2; done; exit 19"
   ' _ "$LOGGING"
   [ "$status" -eq 19 ]
   [[ "$output" != *diagnostic-01* ]]
