@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Discover and add explicitly selected personal mise profiles.
+# Discover and reconcile explicitly selected personal mise profiles.
 set -euo pipefail
 
 ROOT=$(git -C "$(dirname "${BASH_SOURCE[0]}")" rev-parse --show-toplevel)
@@ -9,8 +9,8 @@ source "$ROOT/src/lib/common.sh"
 source "$ROOT/src/lib/logging.sh"
 
 # Keep the machine-local selection in its documented simple format.
-add_environment() {
-    local rc=$1 name=$2 line env='[]' found=false contents='' updated tmp
+edit_environment() {
+    local rc=$1 action=$2 name=${3:-} line env='[]' found=false contents='' updated tmp
     local pattern='^[[:blank:]]*env[[:blank:]]*=[[:blank:]]*(\[[^]]*\])[[:blank:]]*(#.*)?$'
     [[ ! -L "$rc" ]] || die "Refusing symlink: $rc"
     if [[ -e "$rc" ]]; then
@@ -28,10 +28,20 @@ add_environment() {
             contents+="$line"$'\n'
         done <"$rc"
     fi
-    if jq -e --arg name "$name" 'index($name) != null' <<<"$env" >/dev/null; then
-        return 0
-    fi
-    updated=$(jq -c --arg name "$name" '. + [$name]' <<<"$env") || return 1
+    case "$action" in
+    read)
+        printf '%s\n' "$env"
+        return
+        ;;
+    add)
+        updated=$(jq -c --arg name "$name" 'if index($name) == null then . + [$name] else . end' <<<"$env") || return 1
+        ;;
+    remove)
+        updated=$(jq -c --arg name "$name" 'map(select(. != $name))' <<<"$env") || return 1
+        ;;
+    *) return 2 ;;
+    esac
+    [[ "$updated" != "$env" ]] || return 0
     mkdir -p "$(dirname "$rc")" || return 1
     tmp=$(mktemp "$rc.XXXXXX") || return 1
     if ! {
@@ -53,6 +63,56 @@ add_environment() {
     mv -f "$tmp" "$rc" || { rm -f "$tmp"; return 1; }
 }
 
+# Determine enabled profiles using the machine-local selection, not checkout presence.
+enabled_profile() {
+    jq -e --arg name "$2" 'index($name) != null' <<<"$1" >/dev/null
+}
+
+validate_checkout() {
+    local target=$1 repo=$2
+    [[ ! -L "$target" && -d "$target/.git" ]] || die "Existing path is not a profile checkout: $target"
+    case "$(git -C "$target" remote get-url origin)" in
+    "https://github.com/$repo.git" | "https://github.com/$repo" | "git@github.com:$repo.git") ;;
+    *) die "Existing checkout has a different origin: $target" ;;
+    esac
+}
+
+# Use mise's resolved ownership, not a recursive scan of the user's home.
+# Only whole-file symlink entries declared by this exact profile are removed.
+profile_symlink_targets() {
+    local manifest=$1
+    jq -r --arg manifest "$manifest" '
+        if (.files | type) != "array" then error("Unexpected mise status format") else
+            .files[] | select(.origin.config == $manifest and (.mode == "symlink" or .mode == "symlink-each"))
+            | .target | if type == "string" and (startswith("/") or startswith("~/")) and (test("[\\n\\r]") | not) then . else error("Invalid target path") end
+        end
+    '
+}
+
+remove_profile() {
+    local rc=$1 name=$2 manifest=$3 status targets target
+    local -a paths=()
+    status=$(mise -C / dot status --json 2>>"$DOTFILES_LOG_FILE") || die "Could not inspect dotfiles for $name."
+    targets=$(profile_symlink_targets "$manifest" <<<"$status") || die "Could not identify dotfiles for $name."
+    if [[ -n "$targets" ]]; then
+        while IFS= read -r target; do
+            if [[ "$target" == "~/"* ]]; then
+                target="$HOME/${target:2}"
+            fi
+            paths+=("$target")
+        done <<<"$targets"
+        preview_step mise -C / dot unapply --dry-run -- "${paths[@]}" || die "Removal preview failed for $name."
+    fi
+    if ! confirm "Disable $name and remove its managed symlinks (plan: $DOTFILES_LOG_FILE)?"; then
+        return 1
+    fi
+    if [[ -n "$targets" ]]; then
+        run_step "Removing managed symlinks for $name" mise -C / dot unapply --yes -- "${paths[@]}" || die "Could not remove dotfiles for $name."
+    fi
+    run_step "Disabling profile $name" edit_environment "$rc" remove "$name" || die 'Could not update selection.'
+    return 0
+}
+
 main() {
     export DOTFILES_VERBOSE=false
     local arg
@@ -61,7 +121,7 @@ main() {
         -v | --verbose) DOTFILES_VERBOSE=true ;;
         -h | --help)
             printf '%s\n' 'Usage: ,profiles [-v|--verbose]' \
-                'Discover, add and update personal profiles owned by your authenticated GitHub account.' \
+                'Discover, enable, update and disable personal profiles owned by your authenticated GitHub account.' \
                 '--verbose: show full third-party command output.'
             return
             ;;
@@ -70,7 +130,8 @@ main() {
     done
     [[ -t 0 && -t 1 ]] || die 'An interactive terminal is required.'
     local tool owner repos selected repo name target manifest config_dir rc
-    local added=false
+    local changed=false enabled preselected='' operation
+    local -a choose_args=(--no-limit --header 'Select desired personal profiles (space to toggle, enter to confirm)')
     for tool in git gh gum mise jq; do
         command -v "$tool" >/dev/null || die "$tool is required; run Base bootstrap first."
     done
@@ -87,20 +148,64 @@ main() {
     ' 2>>"$DOTFILES_LOG_FILE") || die 'Could not discover profiles.'
     repos=$(printf '%s\n' "$repos" | awk -v owner="$owner" 'index($0, owner "/") == 1' | sort -u)
     [[ -n "$repos" ]] || { warn 'No matching personal profile repositories found.'; return; }
-    selected=$(printf '%s\n' "$repos" | gum choose --no-limit --header 'Select personal profiles to add or update (space to toggle, enter to confirm)') || return 0
-    [[ -n "$selected" ]] || return 0
-    while IFS= read -r repo <&3; do
+    enabled=$(edit_environment "$rc" read) || die 'Could not read profile selection.'
+    while IFS= read -r repo; do
+        name="${repo#*/.dotfiles-profile-}"
+        if enabled_profile "$enabled" "$name"; then
+            preselected+="${preselected:+,}$repo"
+        fi
+    done <<<"$repos"
+    if [[ -n "$preselected" ]]; then
+        choose_args+=(--selected "$preselected")
+    fi
+    # A successful empty selection means disable all discovered enabled profiles.
+    # A cancelled picker is not a selection and must not modify anything.
+    selected=$(printf '%s\n' "$repos" | gum choose "${choose_args[@]}") || return 0
+    while IFS= read -r repo; do
+        [[ -n "$repo" ]] || continue
         [[ "$repo" == "$owner/"* && "${repo#*/}" =~ ^\.dotfiles-profile-personal(-[a-z0-9]+)*$ ]] || die 'Invalid selection.'
         grep -Fxq "$repo" <<<"$repos" || die 'Selection was not discovered.'
+    done <<<"$selected"
+
+    # Print the proposed operations before asking for individual consent.
+    while IFS= read -r repo; do
+        name="${repo#*/.dotfiles-profile-}"
+        if grep -Fxq "$repo" <<<"$selected"; then
+            operation=Enable
+            if enabled_profile "$enabled" "$name"; then
+                operation=Update
+            fi
+        elif enabled_profile "$enabled" "$name"; then
+            operation=Disable
+        else
+            continue
+        fi
+        printf '%s: %s\n' "$operation" "$name"
+    done <<<"$repos"
+
+    # Reconcile the saved selection, not an inherited shell-specific override.
+    unset MISE_ENV
+    # Remove while the profile is still active so mise can identify ownership.
+    while IFS= read -r repo; do
+        name="${repo#*/.dotfiles-profile-}"
+        enabled_profile "$enabled" "$name" || continue
+        grep -Fxq "$repo" <<<"$selected" && continue
+        target="$config_dir/conf.d/$name"
+        manifest="$target/mise.$name.toml"
+        validate_checkout "$target" "$repo"
+        [[ -f "$manifest" && ! -L "$manifest" ]] || die "Expected regular profile manifest: $manifest"
+        if remove_profile "$rc" "$name" "$manifest"; then
+            changed=true
+        fi
+    done <<<"$repos"
+
+    while IFS= read -r repo <&3; do
+        [[ -n "$repo" ]] || continue
         name="${repo#*/.dotfiles-profile-}"
         target="$config_dir/conf.d/$name"
         manifest="$target/mise.$name.toml"
         if [[ -e "$target" || -L "$target" ]]; then
-            [[ ! -L "$target" && -d "$target/.git" ]] || die "Existing path is not a profile checkout: $target"
-            case "$(git -C "$target" remote get-url origin)" in
-                "https://github.com/$repo.git" | "https://github.com/$repo" | "git@github.com:$repo.git") ;;
-                *) die "Existing checkout has a different origin: $target" ;;
-            esac
+            validate_checkout "$target" "$repo"
             if confirm "Update existing profile $name from origin (fast-forward only)?"; then
                 local current_branch status
                 current_branch=$(git -C "$target" symbolic-ref --quiet --short HEAD) || die "Profile is on a detached HEAD: $target"
@@ -120,11 +225,13 @@ main() {
         log "Review the checkout at $target before trusting it."
         confirm "Trust $manifest (may execute profile code)?" || continue
         run_step "Trusting profile $name" mise trust "$manifest" || die 'Trust failed.'
-        confirm "Add $name to $rc, preserving existing environments?" || continue
-        run_step "Selecting profile $name" add_environment "$rc" "$name" || die 'Could not update selection.'
-        added=true
+        if ! enabled_profile "$enabled" "$name"; then
+            confirm "Add $name to $rc, preserving existing environments?" || continue
+            run_step "Selecting profile $name" edit_environment "$rc" add "$name" || die 'Could not update selection.'
+        fi
+        changed=true
     done 3<<<"$selected"
-    [[ "$added" == true ]] || return 0
+    [[ "$changed" == true ]] || return 0
 
     preview_step mise -C / install --dry-run || die 'Tool preview failed.'
     if confirm "Install the previewed tools (plan: $DOTFILES_LOG_FILE)?"; then
@@ -137,4 +244,6 @@ main() {
     printf '✓ Profile selection saved. Run exec zsh to activate.\n'
 }
 
-main "$@"
+if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then
+    main "$@"
+fi
