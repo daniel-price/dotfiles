@@ -3,6 +3,8 @@
 setup() {
     source "$BATS_TEST_DIRNAME/../../../src/bin/,profiles"
     rc="$BATS_TEST_TMPDIR/miserc.local.toml"
+    # Credential tests exercise a mocked gh, not the host installation.
+    gh() { return 1; }
 }
 
 @test "read selection without creating a file" {
@@ -90,4 +92,30 @@ JSON
     configure_github_credentials
     [ ! -e "$BATS_TEST_TMPDIR/prompted" ]
     [ ! -s "$BATS_TEST_TMPDIR/identity" ]
+}
+
+@test "already configured GitHub helper does not prompt or rewrite config" {
+    export XDG_CONFIG_HOME="$BATS_TEST_TMPDIR/xdg"
+    unset GIT_CONFIG_GLOBAL
+    mkdir -p "$XDG_CONFIG_HOME/git"
+    local config="$XDG_CONFIG_HOME/git/local.conf"
+    git config --file "$config" --add credential.https://github.com.helper ''
+    git config --file "$config" --add credential.https://github.com.helper '!gh auth git-credential'
+    cp "$config" "$BATS_TEST_TMPDIR/original"
+    confirm() { touch "$BATS_TEST_TMPDIR/prompted"; return 0; }
+    run_step() { return 1; }
+    configure_github_credentials
+    [ ! -e "$BATS_TEST_TMPDIR/prompted" ]
+    cmp "$config" "$BATS_TEST_TMPDIR/original"
+}
+
+@test "a different GitHub helper still prompts before replacement" {
+    export XDG_CONFIG_HOME="$BATS_TEST_TMPDIR/xdg"
+    unset GIT_CONFIG_GLOBAL
+    mkdir -p "$XDG_CONFIG_HOME/git"
+    git config --file "$XDG_CONFIG_HOME/git/local.conf" credential.https://github.com.helper store
+    confirm() { touch "$BATS_TEST_TMPDIR/prompted"; return 1; }
+    configure_github_credentials
+    [ -e "$BATS_TEST_TMPDIR/prompted" ]
+    [ "$(git config --file "$XDG_CONFIG_HOME/git/local.conf" --get credential.https://github.com.helper)" = store ]
 }
