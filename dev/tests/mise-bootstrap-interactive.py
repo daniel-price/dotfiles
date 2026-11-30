@@ -260,6 +260,7 @@ esac
             if line.strip():
                 assert (line.startswith(("✓ ", "✗ ", "… "))
                         or (line.startswith("? ") and line.rstrip().endswith("[y/N]"))
+                        or line.startswith("  | ")
                         or line == "Missing mise tools:"
                         or line in {f"  {name}@{version}" for name, version in pins.items()}), result.stdout
         return result
