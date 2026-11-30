@@ -70,6 +70,7 @@ esac
 
     succeeded = run()
     assert succeeded.returncode == 0, succeeded.stderr
+    assert "Bootstrap failed" not in succeeded.stderr
     assert update_log.read_text().splitlines() == ["--apply --require-current"]
     assert bootstrap_log.read_text().splitlines() == ["bootstrap ran", "--no-update"]
 
@@ -86,9 +87,13 @@ esac
         failed = run(**overrides)
         assert failed.returncode != 0, (overrides, failed.stdout, failed.stderr)
         assert not bootstrap_log.exists(), overrides
+        assert failed.stderr.count("✗ Bootstrap failed (exit 1).") == 1, failed.stderr
+        assert "Log:" in failed.stderr, failed.stderr
+        assert "\x1b[" not in failed.stderr, failed.stderr
 
     unknown = run("--unknown")
     assert unknown.returncode != 0
+    assert "✗ Bootstrap failed (exit 1)." in unknown.stderr
     assert not update_log.exists() and not bootstrap_log.exists()
 
 print("PASS: ,bootstrap update-first handoff and failed/unclean update refusal")
