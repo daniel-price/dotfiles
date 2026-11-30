@@ -87,13 +87,28 @@ if not finished or registry_error or next(failed) or #missing > 0 then
   end
   table.sort(failures)
   table.sort(missing)
+  local details = {}
+  if registry_error then
+    details[#details + 1] = "Registry: " .. registry_error .. "."
+  end
+  if #failures > 0 then
+    details[#details + 1] = "Failed: " .. table.concat(failures, ", ") .. "."
+  end
+  if #missing > 0 then
+    details[#details + 1] = "Missing: " .. table.concat(missing, ", ") .. "."
+  end
+  if not finished then
+    details[#details + 1] = "Timed out."
+  end
   vim.api.nvim_err_writeln(
-    "Mason installations did not complete."
-      .. (registry_error and (" Registry: " .. registry_error .. ".") or "")
-      .. (#failures > 0 and (" Failed: " .. table.concat(failures, ", ") .. ".") or "")
-      .. (#missing > 0 and (" Missing: " .. table.concat(missing, ", ") .. ".") or "")
-      .. (not finished and " Timed out." or "")
+    "Mason installations did not complete. "
+      .. table.concat(details, " ")
       .. " See :MasonLog for installer errors."
   )
+  -- Bootstrap reads this outside the captured Neovim output so quiet runs can
+  -- name the failed packages on the terminal without parsing installer logs.
+  if vim.env.DOTFILES_NVIM_FAILURE_FILE and #details > 0 then
+    vim.fn.writefile({ table.concat(details, " ") }, vim.env.DOTFILES_NVIM_FAILURE_FILE)
+  end
   vim.cmd("cquit 1")
 end
