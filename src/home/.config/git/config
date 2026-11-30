@@ -67,3 +67,8 @@
     rbom = "!f() { git fetch origin && base=$(git default-branch) && git rebase \"$base\" \"$@\"; }; f"
     rbih = "!f() { case \"$1\" in ''|*[!0-9]*|0) echo 'Usage: git rbih <commit-count>' >&2; return 2;; esac; n=$1; shift; git rebase -i \"HEAD~$n\" \"$@\"; }; f"
     searchDiffLog = log --source --all -S
+
+# Machine-local overrides, including GitHub CLI credential helpers.
+# Git resolves this relative to the installed XDG config symlink.
+[include]
+    path = local.conf
