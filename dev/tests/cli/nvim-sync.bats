@@ -136,3 +136,9 @@ MISE
   [ "$status" -ne 0 ]
   [[ "$output" == *'did not reach verification'* ]]
 }
+
+@test "headless Mason bootstrap installs and verifies configured LSP servers" {
+  run nvim --headless -u NONE -l "$BATS_TEST_DIRNAME/../nvim-mason.lua" "$BATS_TEST_DIRNAME/../../../src/lib/nvim-mason.lua"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *'Mason bootstrap scenarios passed'* ]]
+}
