@@ -8,13 +8,19 @@ source "$ROOT/src/lib/common.sh"
 main() {
     local target ref rootless image=localhost/dotfiles-manual-test:ubuntu-24.04
     if [[ $# -eq 1 && ( "$1" == --help || "$1" == -h ) ]]; then
-        printf '%s\n' 'Usage: ,test-env BRANCH|PR_NUMBER' \
+        printf '%s\n' 'Usage: ,test-env BRANCH|PR_NUMBER [-c COMMAND [ARG ...]]' \
             'Fetch a public dotfiles branch or PR into a disposable Ubuntu 24.04 container.' \
-            'Run bootstrap manually with --no-update. Exit the shell to remove the container.'
+            'Optionally run a command inside the container before opening the interactive shell.' \
+            'Run bootstrap with --no-update. Exit the shell to remove the container.'
         return
     fi
-    [[ $# -eq 1 ]] || die 'Specify one branch or PR number. See --help.'
+    [[ $# -ge 1 ]] || die 'Specify one branch or PR number. See --help.'
     target=$1
+    shift
+    if [[ $# -gt 0 ]]; then
+        [[ "$1" == -c && $# -ge 2 && -n "$2" ]] || die 'Expected -c followed by a command. See --help.'
+        shift
+    fi
     if [[ "$target" =~ ^[1-9][0-9]*$ ]]; then
         ref="refs/pull/$target/head"
     else
@@ -35,7 +41,8 @@ main() {
         die 'Could not build the manual test image.'
 
     # No host checkout, home directory, credentials, sockets or devices are mounted.
-    # The requested ref is data, never interpolated into the shell program.
+    # The ref and optional command are passed as arguments, not interpolated
+    # into the shell program or evaluated on the host.
     podman run --rm -it --pull=never --http-proxy=false --env "TERM=${TERM:-xterm-256color}" \
         "$image" bash -c '
         set -euo pipefail
@@ -45,12 +52,25 @@ main() {
         git fetch --depth=1 origin "$1"
         git checkout --quiet --detach FETCH_HEAD
         printf "\nTesting %s at %s\n" "$1" "$(git rev-parse --short HEAD)"
-        printf "%s\n" "Run: bash src/bin/,bootstrap --no-update" \
-            "After bootstrap, run zsh -l to test your configured shell." \
-            "Exit the outer Bash shell to discard this environment."
+        shift
         export PATH="$PWD/src/bin:$PATH"
+        if [[ $# -gt 0 ]]; then
+            printf "Running:"
+            printf " %q" "$@"
+            printf "\n"
+            # A failing command must not close the disposable test shell.
+            if ( "$@" ); then
+                printf "Command exited with status 0.\n"
+            else
+                printf "Command exited with status %s.\n" "$?" >&2
+            fi
+        else
+            printf "%s\n" "Run: bash src/bin/,bootstrap --no-update"
+        fi
+        printf "%s\n" "After bootstrap, run zsh -l to test your configured shell." \
+            "Exit the outer Bash shell to discard this environment."
         exec bash --noprofile --norc -i
-    ' dotfiles-test "$ref"
+    ' dotfiles-test "$ref" "$@"
 }
 
 main "$@"
