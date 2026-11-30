@@ -47,18 +47,28 @@ JSON
     [ "$status" -ne 0 ]
 }
 
-@test "credential setup writes to machine-local Git config, not profile identity" {
+@test "credential setup works with the Base symlink and keeps identity separate" {
     export XDG_CONFIG_HOME="$BATS_TEST_TMPDIR/xdg"
+    export HOME="$BATS_TEST_TMPDIR/home" GIT_CONFIG_NOSYSTEM=1
     unset GIT_CONFIG_GLOBAL
+    mkdir -p "$HOME" "$XDG_CONFIG_HOME/git" "$BATS_TEST_TMPDIR/base"
+    cp "$BATS_TEST_DIRNAME/../../../src/home/.config/git/config" "$BATS_TEST_TMPDIR/base/config"
+    ln -s "$BATS_TEST_TMPDIR/base/config" "$XDG_CONFIG_HOME/git/config"
+    printf '[user]\n    name = Test User\n' >"$HOME/.gitconfig"
     confirm() { return 0; }
     run_step() {
         [ "$1" = '--sensitive' ] || return 1
         shift 2
-        [ "$*" = "env GIT_CONFIG_GLOBAL=$XDG_CONFIG_HOME/git/config gh auth setup-git --hostname github.com" ] || return 1
-        touch "$XDG_CONFIG_HOME/git/config"
+        [ "$*" = "env GIT_CONFIG_GLOBAL=$XDG_CONFIG_HOME/git/local.conf gh auth setup-git --hostname github.com" ] || return 1
+        git config --file "$XDG_CONFIG_HOME/git/local.conf" credential.https://github.com.helper test-helper
     }
     configure_github_credentials
-    [ -f "$XDG_CONFIG_HOME/git/config" ]
+    [ -f "$XDG_CONFIG_HOME/git/local.conf" ]
+    [ -L "$XDG_CONFIG_HOME/git/config" ]
+    cmp "$BATS_TEST_DIRNAME/../../../src/home/.config/git/config" "$BATS_TEST_TMPDIR/base/config"
+    [ "$(git config --global --get credential.https://github.com.helper)" = test-helper ]
+    [ "$(git config --global --get user.name)" = "Test User" ]
+    ! git config --file "$HOME/.gitconfig" --get credential.https://github.com.helper
 }
 
 @test "declined credential setup does not create a config directory" {
@@ -69,12 +79,12 @@ JSON
     [ ! -e "$XDG_CONFIG_HOME/git" ]
 }
 
-@test "credential setup refuses a symlinked config" {
+@test "credential setup refuses a symlinked local config" {
     export XDG_CONFIG_HOME="$BATS_TEST_TMPDIR/xdg"
     unset GIT_CONFIG_GLOBAL
     mkdir -p "$XDG_CONFIG_HOME/git"
     touch "$BATS_TEST_TMPDIR/identity"
-    ln -s "$BATS_TEST_TMPDIR/identity" "$XDG_CONFIG_HOME/git/config"
+    ln -s "$BATS_TEST_TMPDIR/identity" "$XDG_CONFIG_HOME/git/local.conf"
     confirm() { touch "$BATS_TEST_TMPDIR/prompted"; return 0; }
     configure_github_credentials
     [ ! -e "$BATS_TEST_TMPDIR/prompted" ]

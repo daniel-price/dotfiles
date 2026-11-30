@@ -63,10 +63,10 @@ edit_environment() {
     mv -f "$tmp" "$rc" || { rm -f "$tmp"; return 1; }
 }
 
-# Keep machine-local authentication separate from profile-managed ~/.gitconfig.
+# Keep machine-local authentication separate from Base and profile-managed Git configs.
 configure_github_credentials() {
     local git_dir="${XDG_CONFIG_HOME:-$HOME/.config}/git" config
-    config="$git_dir/config"
+    config="$git_dir/local.conf"
     if [[ -n "${GIT_CONFIG_GLOBAL:-}" ]]; then
         warn 'GIT_CONFIG_GLOBAL is set; configure GitHub credentials manually.'
         return 0
