@@ -139,14 +139,37 @@ JSON
     [ ! -e "$BATS_TEST_TMPDIR/prompted" ]
 }
 
-@test "trust check requires an affirmative result for the exact profile" {
+@test "already enabled unchanged global profile requires no further approval" {
     local target="$BATS_TEST_TMPDIR/profile"
+    local changed=false pending=false
     mkdir -p "$target"
-    DOTFILES_LOG_FILE="$BATS_TEST_TMPDIR/log"
-    mise() { printf '%s: trusted\n' "$target"; }
-    profile_is_trusted "$target" personal "$target/mise.personal.toml"
-    mise() { printf '%s: untrusted\n%s: trusted\n' "$target" "$BATS_TEST_TMPDIR"; }
-    ! profile_is_trusted "$target" personal "$target/mise.personal.toml"
+    touch "$target/mise.personal.toml"
+    validate_checkout() { return 0; }
+    update_profile() { return 1; }
+    confirm() { touch "$BATS_TEST_TMPDIR/prompted"; return 1; }
+    mise() { touch "$BATS_TEST_TMPDIR/mise-called"; return 1; }
+    reconcile_selected_profile owner/.dotfiles-profile-personal personal "$target" "$target/mise.personal.toml" "$rc" '["personal"]'
+    [ "$changed" = false ]
+    [ "$pending" = false ]
+    [ ! -e "$BATS_TEST_TMPDIR/prompted" ]
+    [ ! -e "$BATS_TEST_TMPDIR/mise-called" ]
+}
+
+@test "enabling existing global profile still requires explicit consent" {
+    local target="$BATS_TEST_TMPDIR/profile"
+    local changed=false pending=false
+    mkdir -p "$target"
+    touch "$target/mise.personal.toml"
+    validate_checkout() { return 0; }
+    update_profile() { return 1; }
+    confirm() { printf '%s\n' "$1" >>"$BATS_TEST_TMPDIR/prompts"; return 1; }
+    run_step() { return 1; }
+    reconcile_selected_profile owner/.dotfiles-profile-personal personal "$target" "$target/mise.personal.toml" "$rc" '[]'
+    [ "$changed" = false ]
+    [ "$pending" = true ]
+    [ ! -e "$rc" ]
+    [[ "$(cat "$BATS_TEST_TMPDIR/prompts")" == "Add personal to "* ]]
+    [ "$(wc -l <"$BATS_TEST_TMPDIR/prompts" | tr -d ' ')" = 1 ]
 }
 
 @test "no-op previews do not prompt or apply anything" {
