@@ -90,10 +90,17 @@ profile_symlink_targets() {
 }
 
 remove_profile() {
-    local rc=$1 name=$2 manifest=$3 status targets target
+    local rc=$1 name=$2 manifest=$3 status targets target retained
     local -a paths=()
     status=$(mise -C / dot status --json 2>>"$DOTFILES_LOG_FILE") || die "Could not inspect dotfiles for $name."
     targets=$(profile_symlink_targets "$manifest" <<<"$status") || die "Could not identify dotfiles for $name."
+    retained=$(jq -r --arg manifest "$manifest" '
+        [.files[] | select(.origin.config == $manifest and .mode != "symlink" and .mode != "symlink-each")] +
+        [.edits[]? | select(.origin.config == $manifest)] | length
+    ' <<<"$status") || die "Could not inspect remaining entries for $name."
+    if [[ "$retained" != 0 ]]; then
+        warn "$name has non-symlink dotfiles or edits; these will be retained."
+    fi
     if [[ -n "$targets" ]]; then
         while IFS= read -r target; do
             if [[ "$target" == "~/"* ]]; then
