@@ -21,12 +21,26 @@ log() {
     printf '[info] %s\n' "$*"
 }
 
+# Render status text on its destination stream. Do not colour redirected output.
+status_line() {
+    local colour=$1 fd=$2 message=$3 line_end=${4:-$'\n'}
+    if [[ -t "$fd" && "${TERM:-dumb}" != dumb && -z "${NO_COLOR:-}" ]]; then
+        printf '\033[%sm%s\033[0m%s' "$colour" "$message" "$line_end" >&"$fd"
+    else
+        printf '%s%s' "$message" "$line_end" >&"$fd"
+    fi
+}
+
 report_error() {
     if [[ -n "${DOTFILES_LOG_FILE:-}" ]]; then
         printf '[error] %s\n' "$*" >>"$DOTFILES_LOG_FILE" || :
-        printf '✗ %s (log: %s)\n' "$*" "$DOTFILES_LOG_FILE" >&2
+        if [[ "${DOTFILES_BOOTSTRAP_SUMMARY:-false}" == true ]]; then
+            status_line 31 2 "✗ $*"
+        else
+            status_line 31 2 "✗ $* (log: $DOTFILES_LOG_FILE)"
+        fi
     else
-        printf '[error] %s\n' "$*" >&2
+        status_line 31 2 "[error] $*"
     fi
 }
 
@@ -83,7 +97,7 @@ confirm() {
         return 0
     fi
     if [[ -n "${DOTFILES_LOG_FILE:-}" && "${DOTFILES_VERBOSE:-false}" != true ]]; then
-        printf '✗ Declined: %s\n' "${1%\?}" >&2
+        status_line 33 2 "✗ Declined: ${1%\?}"
     fi
     return 1
 }
