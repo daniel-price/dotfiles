@@ -1,5 +1,10 @@
 #!/usr/bin/env bash
 # Sourced helper: caller owns shell options. Only wrap noninteractive, nonsecret commands.
+# Also support callers that source this library directly.
+if ! declare -F status_line >/dev/null; then
+    # shellcheck source=src/lib/common.sh
+    source "$(dirname "${BASH_SOURCE[0]}")/common.sh"
+fi
 
 logging_init() {
     local state_dir log_dir scope=${DOTFILES_LOG_SCOPE:-bootstrap}
