@@ -65,7 +65,7 @@ edit_environment() {
 
 # Keep machine-local authentication separate from Base and profile-managed Git configs.
 configure_github_credentials() {
-    local git_dir="${XDG_CONFIG_HOME:-$HOME/.config}/git" config
+    local git_dir="${XDG_CONFIG_HOME:-$HOME/.config}/git" config helpers expected gh_path
     config="$git_dir/local.conf"
     if [[ -n "${GIT_CONFIG_GLOBAL:-}" ]]; then
         warn 'GIT_CONFIG_GLOBAL is set; configure GitHub credentials manually.'
@@ -74,6 +74,16 @@ configure_github_credentials() {
     if [[ -L "$git_dir" || -L "$config" || ( -e "$config" && ! -f "$config" ) ]]; then
         warn "Refusing to modify a symlink or non-regular Git config: $config"
         return 0
+    fi
+    # gh installs a reset followed by its own helper. Do not prompt again
+    # when the machine-local configuration already matches this executable.
+    gh_path=$(command -v gh) || return 1
+    expected=$(printf '\n!%s auth git-credential' "$gh_path")
+    if [[ -f "$config" ]]; then
+        helpers=$(git config --file "$config" --get-all credential.https://github.com.helper) || helpers=''
+        if [[ "$helpers" == "$expected" ]]; then
+            return 0
+        fi
     fi
     confirm "Configure GitHub CLI as the Git credential helper for github.com ($config)?" || return 0
     mkdir -p "$git_dir" || return 1
@@ -167,7 +177,6 @@ main() {
     rc="$config_dir/miserc.local.toml"
     owner=$(gh api --hostname github.com user --jq .login 2>>"$DOTFILES_LOG_FILE") || die 'Authenticate with gh auth login first.'
     [[ "$owner" =~ ^[A-Za-z0-9-]+$ ]] || die 'Invalid GitHub login.'
-    configure_github_credentials || die 'GitHub credential setup failed.'
     repos=$(gh api --hostname github.com --paginate 'user/repos?affiliation=owner&per_page=100' --jq '
         .[] | select(.archived == false and (.name | test("^\\.dotfiles-profile-personal(-[a-z0-9]+)*$"))) | .full_name
     ' 2>>"$DOTFILES_LOG_FILE") || die 'Could not discover profiles.'
@@ -207,6 +216,12 @@ main() {
         fi
         printf '%s: %s\n' "$operation" "$name"
     done <<<"$repos"
+
+    # Only selected profiles may need GitHub Git credentials. A cancelled
+    # picker or a disable-only selection must not modify authentication.
+    if [[ -n "$selected" ]]; then
+        configure_github_credentials || die 'GitHub credential setup failed.'
+    fi
 
     # Reconcile the saved selection, not an inherited shell-specific override.
     unset MISE_ENV
