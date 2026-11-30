@@ -66,7 +66,7 @@ JSON
     [ -f "$XDG_CONFIG_HOME/git/local.conf" ]
     [ -L "$XDG_CONFIG_HOME/git/config" ]
     cmp "$BATS_TEST_DIRNAME/../../../src/home/.config/git/config" "$BATS_TEST_TMPDIR/base/config"
-    [ "$(git config --global --get credential.https://github.com.helper)" = test-helper ]
+    [ "$(git config --global --includes --get credential.https://github.com.helper)" = test-helper ]
     [ "$(git config --global --get user.name)" = "Test User" ]
     ! git config --file "$HOME/.gitconfig" --get credential.https://github.com.helper
 }
