@@ -119,3 +119,66 @@ JSON
     [ -e "$BATS_TEST_TMPDIR/prompted" ]
     [ "$(git config --file "$XDG_CONFIG_HOME/git/local.conf" --get credential.https://github.com.helper)" = store ]
 }
+
+@test "unchanged profile skips update confirmation" {
+    local target="$BATS_TEST_TMPDIR/profile"
+    mkdir -p "$target"
+    git() {
+        case "$3" in
+        symbolic-ref) printf 'main\n' ;;
+        rev-parse) printf 'same-commit\n' ;;
+        merge-base) return 0 ;;
+        *) return 1 ;;
+        esac
+    }
+    run_step() { [ "$6" = fetch ]; }
+    confirm() { touch "$BATS_TEST_TMPDIR/prompted"; return 1; }
+    run update_profile "$target" personal
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"is up to date"* ]]
+    [ ! -e "$BATS_TEST_TMPDIR/prompted" ]
+}
+
+@test "trust check requires an affirmative result for the exact profile" {
+    local target="$BATS_TEST_TMPDIR/profile"
+    mkdir -p "$target"
+    DOTFILES_LOG_FILE="$BATS_TEST_TMPDIR/log"
+    mise() { printf '%s: trusted\n' "$target"; }
+    profile_is_trusted "$target" personal "$target/mise.personal.toml"
+    mise() { printf '%s: untrusted\n%s: trusted\n' "$target" "$BATS_TEST_TMPDIR"; }
+    ! profile_is_trusted "$target" personal "$target/mise.personal.toml"
+}
+
+@test "no-op previews do not prompt or apply anything" {
+    DOTFILES_LOG_FILE="$BATS_TEST_TMPDIR/log"
+    DOTFILES_VERBOSE=false
+    local changed=false pending=false
+    mise() {
+        case "$*" in
+        '-C / install --dry-run') printf 'mise all tools are installed\n' >&2 ;;
+        '-C / dot apply --dry-run') printf 'mise files: all files are applied\n' >&2 ;;
+        *) return 1 ;;
+        esac
+    }
+    confirm() { touch "$BATS_TEST_TMPDIR/prompted"; return 1; }
+    run_step() { touch "$BATS_TEST_TMPDIR/applied"; return 1; }
+    reconcile_profile_artifacts
+    [ "$changed" = false ]
+    [ "$pending" = false ]
+    [ ! -e "$BATS_TEST_TMPDIR/prompted" ]
+    [ ! -e "$BATS_TEST_TMPDIR/applied" ]
+}
+
+@test "nonempty plans still require consent and are not applied when declined" {
+    DOTFILES_LOG_FILE="$BATS_TEST_TMPDIR/log"
+    DOTFILES_VERBOSE=false
+    local changed=false pending=false
+    mise() { printf 'planned change\n'; }
+    confirm() { printf '%s\n' "$1" >>"$BATS_TEST_TMPDIR/prompts"; return 1; }
+    run_step() { touch "$BATS_TEST_TMPDIR/applied"; return 1; }
+    reconcile_profile_artifacts
+    [ "$changed" = false ]
+    [ "$pending" = true ]
+    [ "$(wc -l <"$BATS_TEST_TMPDIR/prompts" | tr -d ' ')" = 2 ]
+    [ ! -e "$BATS_TEST_TMPDIR/applied" ]
+}
