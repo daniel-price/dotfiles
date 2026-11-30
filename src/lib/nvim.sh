@@ -75,12 +75,22 @@ nvim_verify_plugins() {
     "$mise" -C / exec -- nvim --headless "$@" -c "$verify" -c 'qa!'
 }
 
+# Surface Mason failures that would otherwise stay inside captured Neovim output.
+nvim_report_mason_failure() {
+    local file=$1 detail=''
+    [[ -s "$file" ]] || return 0
+    IFS= read -r detail <"$file" || :
+    [[ -n "$detail" ]] || return 0
+    report_error "Neovim Mason installations failed: $detail"
+}
+
 # Work with a private copy of the reviewed lockfile and a clean parser download
 # cache. No startup or plugin operation may replace the canonical lockfile.
 nvim_bootstrap_plugins() (
-    local mise=$1 config=$2 lib_dir=$3 scratch status=0
+    local mise=$1 config=$2 lib_dir=$3 scratch failure_file status=0
     scratch=$(make_temp_dir_physical dotfiles-nvim) || return 1
     trap 'rm -rf -- "$scratch"' EXIT
+    failure_file="$scratch/mason-failures"
     cp "$config/lazy-lock.json" "$scratch/original.json" || return 1
     cp "$scratch/original.json" "$scratch/lock.json" || return 1
 
@@ -89,6 +99,7 @@ nvim_bootstrap_plugins() (
         DOTFILES_NVIM_LOCK="$scratch/lock.json"
         DOTFILES_NVIM_ORIGINAL="$scratch/original.json"
         DOTFILES_NVIM_SUCCESS="$scratch/success"
+        DOTFILES_NVIM_FAILURE_FILE="$failure_file"
         DOTFILES_NVIM_MASON_SCRIPT="$lib_dir/nvim-mason.lua"
         DOTFILES_NVIM_BOOTSTRAP_SCRIPT="$lib_dir/nvim-bootstrap.lua"
         XDG_CACHE_HOME="$scratch/cache"
@@ -111,6 +122,7 @@ nvim_bootstrap_plugins() (
         return 1
     fi
     if ((status != 0)) || [[ ! -f "$scratch/success" ]]; then
+        nvim_report_mason_failure "$failure_file"
         log 'Neovim setup failed or did not reach verification.'
         return 1
     fi

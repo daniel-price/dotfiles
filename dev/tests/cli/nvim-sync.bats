@@ -3,6 +3,7 @@
 setup() {
   COMMON="$BATS_TEST_DIRNAME/../../../src/lib/common.sh"
   NVIM="$BATS_TEST_DIRNAME/../../../src/lib/nvim.sh"
+  LOGGING="$BATS_TEST_DIRNAME/../../../src/lib/logging.sh"
   source_repo="$BATS_TEST_TMPDIR/source"
   remote="$BATS_TEST_TMPDIR/remote.git"
   config="$BATS_TEST_TMPDIR/config"
@@ -109,6 +110,22 @@ MISE
     _ "$COMMON" "$NVIM" "$BATS_TEST_TMPDIR/mise" "$config"
   [ "$status" -ne 0 ]
   [ "$(cat "$config/lazy-lock.json")" = '{}' ]
+  [[ "$output" != *'Mason installations failed'* ]]
+}
+
+@test "failed Neovim bootstrap names Mason packages in quiet mode" {
+  cat > "$BATS_TEST_TMPDIR/mise" <<'MISE'
+#!/usr/bin/env bash
+printf 'Failed: omnisharp (spawn: wget failed with exit code 8). Missing: ruby-lsp.\n' > "$DOTFILES_NVIM_FAILURE_FILE"
+exit 1
+MISE
+  chmod +x "$BATS_TEST_TMPDIR/mise"
+  export XDG_STATE_HOME="$BATS_TEST_TMPDIR/state"
+  run bash -c 'source "$1"; source "$2"; source "$3"; nvim_bootstrap_plugins "$4" "$5" "$(dirname "$2")"' \
+    _ "$COMMON" "$NVIM" "$LOGGING" "$BATS_TEST_TMPDIR/mise" "$config"
+  [ "$status" -ne 0 ]
+  [[ "$output" == *'Neovim Mason installations failed: Failed: omnisharp'* ]]
+  [[ "$output" == *'Missing: ruby-lsp.'* ]]
 }
 
 @test "bootstrap refuses a zero exit without plugin and parser verification" {
@@ -118,4 +135,10 @@ MISE
     _ "$COMMON" "$NVIM" "$BATS_TEST_TMPDIR/mise" "$config"
   [ "$status" -ne 0 ]
   [[ "$output" == *'did not reach verification'* ]]
+}
+
+@test "headless Mason bootstrap installs and verifies configured LSP servers" {
+  run nvim --headless -u NONE -l "$BATS_TEST_DIRNAME/../nvim-mason.lua" "$BATS_TEST_DIRNAME/../../../src/lib/nvim-mason.lua"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *'Mason bootstrap scenarios passed'* ]]
 }

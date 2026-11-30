@@ -365,10 +365,7 @@ SH
   run env TERM=xterm NO_COLOR=1 XDG_STATE_HOME="$STATE" DOTFILES_GUM="$fake" \
     LOGGING="$LOGGING" script -q -e -c "$runner" /dev/null
   [ "$status" -eq 0 ]
-  [[ "$output" == *\r\n⠋ Installing second'* ]]
-  [[ "$output" == *$'\r\033[2K✓ Installing second\r'* ]]
-}
-\r\033[2K✓ Installing first\r\n⠋ Installing second'* ]]
+  [[ "$output" == *$'\r\033[2K✓ Installing first\r\n⠋ Installing second'* ]]
   [[ "$output" == *$'\r\033[2K✓ Installing second\r'* ]]
 }
 
