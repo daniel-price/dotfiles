@@ -223,13 +223,16 @@ reconcile_selected_profile() {
             pending=true
             return 0
         }
-        mkdir -p "$config_dir/conf.d"
+        mkdir -p "$(dirname "$target")"
         run_step --terminal-input "Cloning profile $name" gh repo clone "$repo" "$target" || die 'Clone failed.'
         changed=true
     fi
     [[ -f "$manifest" && ! -L "$manifest" ]] || die "Expected regular profile manifest: $manifest"
     if ! enabled_profile "$enabled" "$name"; then
-        confirm "Add $name to $rc, preserving existing environments (mise may execute profile code)?" || { pending=true; continue; }
+        confirm "Add $name to $rc, preserving existing environments (mise may execute profile code)?" || {
+            pending=true
+            return 0
+        }
         run_step "Selecting profile $name" edit_environment "$rc" add "$name" || die 'Could not update selection.'
         changed=true
     fi
