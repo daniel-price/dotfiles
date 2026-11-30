@@ -249,39 +249,40 @@ esac
         result.diagnostics = run_log.read_text()
         for line in result.stdout.splitlines():
             if line.strip():
-                assert line.startswith(("✓ ", "✗ ", "… ")) or (line.startswith("? ") and line.rstrip().endswith("[y/N]")), result.stdout
+                assert (line.startswith(("✓ ", "✗ ", "… "))
+                        or (line.startswith("? ") and line.rstrip().endswith("[y/N]"))
+                        or line == "Missing mise tools:"
+                        or line in {f"  {name}@{version}" for name, version in pins.items()}), result.stdout
         return result
 
     target = home / ".zshrc"
 
-    # Each component requires its own approval. Declines are safe.
-    declined = run(*(Deny() for _ in range(2 + len(pins))))
+    # One batch approval covers every missing tool. Declines are safe.
+    declined = run(Deny(), Deny(), Deny())
     assert declined.returncode != 0, declined.stdout
     assert "✗ Declined: Install missing OS packages" in declined.stdout
-    assert "✗ Declined: Install missing neovim@" in declined.stdout
+    assert "✗ Declined: Install these mise tools" in declined.stdout
+    assert declined.stdout.count("? Install these mise tools?") == 1
+    assert all(f"  {name}@{version}" in declined.stdout for name, version in pins.items())
     assert not list(state.iterdir()), declined.stdout
     assert "Skipped OS package installation" in declined.diagnostics and "Skipped neovim" in declined.diagnostics
     assert "Dotfiles: failed" in declined.stdout
     assert not any("dot apply --yes" in line for line in log.read_text().splitlines())
     assert not any("bootstrap packages apply --yes" in line for line in log.read_text().splitlines()), "Declining package consent must never install Ghostty or its PPA"
 
-    # Tool approvals precede the independent dotfile-application consent.
-    # Generate tool approvals from the manifest so adding a tool doesn't
-    # silently approve it or hang an interactive test waiting for input.
-    approved_tools = {"neovim", "zoxide", "gum"}
-    # Gum is offered first, before OS packages and the remaining machine tools.
-    answers = [Confirm(), Confirm()] + [
-        Confirm() if name in approved_tools else Deny() for name in pins if name != "gum"
-    ]
-    approved = run(*answers, Confirm(), Deny(), Deny(), Deny())
+    # Already installed tools are neither offered nor reinstalled.
+    existing = f"argc@{pins['argc']}"
+    (state / existing).touch()
+    approved = run(Confirm(), Confirm(), Confirm(), Deny(), Deny(), Deny())
+    assert approved.stdout.count("? Install these mise tools?") == 1
+    assert f"  {existing}" not in approved.stdout
+    assert all(f"  {name}@{version}" in approved.stdout for name, version in pins.items() if name != "argc")
     assert approved.returncode == 0, approved.stdout
     assert (state / "zsh").exists() and (state / "ghostty").exists() and (state / f"neovim@{pins['neovim']}").exists() and (state / f"zoxide@{pins['zoxide']}").exists(), (approved.stdout, log.read_text(), list(state.iterdir()), pins)
     if platform.system() == "Linux":
         assert (state / "wl-clipboard").exists(), approved.stdout
-    assert all(
-        not (state / f"{name}@{version}").exists()
-        for name, version in pins.items() if name not in approved_tools
-    )
+    assert all((state / f"{name}@{version}").exists() for name, version in pins.items())
+    assert not any(line.endswith(f"install {existing}") for line in log.read_text().splitlines())
     assert target.is_symlink() and target.resolve() == (ROOT / "src/home/.zshrc").resolve()
     zellij_target = home / ".config/zellij/config.kdl"
     assert zellij_target.is_symlink() and zellij_target.resolve() == (ROOT / "src/home/.config/zellij/config.kdl").resolve()
@@ -289,8 +290,7 @@ esac
     assert ghostty_target.is_symlink() and ghostty_target.resolve() == (ROOT / "src/home/.config/ghostty/config").resolve()
     assert any(line.endswith("bootstrap packages apply --yes") for line in log.read_text().splitlines()), log.read_text()
     assert "Dotfiles: ok" in approved.stdout
-    assert "✗ Declined: Install missing zellij@" in approved.stdout
-    assert "✗ Declined: Install missing neovim@" not in approved.stdout
+    assert "✗ Declined: Install these mise tools" not in approved.stdout
     assert "raw package preview" in approved.diagnostics
     assert "raw package output" in approved.diagnostics
     assert "raw package diagnostic" in approved.diagnostics
@@ -319,6 +319,8 @@ esac
     dot_before_repeat = sum("dot apply --yes" in line for line in log.read_text().splitlines())
     packages_before_repeat = sum("bootstrap packages apply --yes" in line for line in log.read_text().splitlines())
     zoxide_before_repeat = sum(line.endswith(f"install zoxide@{pins['zoxide']}") for line in calls)
+    # Simulate a tool removed between runs; noninteractive bootstrap must skip it.
+    (state / f"zellij@{pins['zellij']}").unlink()
     repeated = run()
     assert repeated.returncode == 0, repeated.stdout
     assert "Dotfiles: ok" in repeated.stdout
@@ -326,15 +328,12 @@ esac
     assert sum("bootstrap packages apply --yes" in line for line in log.read_text().splitlines()) == packages_before_repeat
     assert sum(line.endswith(f"install zoxide@{pins['zoxide']}") for line in log.read_text().splitlines()) == zoxide_before_repeat
     assert not (state / f"zellij@{pins['zellij']}").exists(), repeated.stdout
-    for name, version in pins.items():
-        if name not in approved_tools:
-            assert f"Skipped {name}@{version}" in repeated.diagnostics, repeated.stdout
+    assert f"Skipped zellij@{pins['zellij']}" in repeated.diagnostics
+    assert f"  zellij@{pins['zellij']}" in repeated.stdout
+    assert f"  zoxide@{pins['zoxide']}" not in repeated.stdout
 
-    remaining = [
-        (name, version) for name, version in pins.items()
-        if not (state / f"{name}@{version}").exists()
-    ]
-    final = run(*(Confirm() for _ in remaining), Deny(), Deny(), Deny())
+    final = run(Confirm(), Deny(), Deny(), Deny())
+    assert final.stdout.count("? Install these mise tools?") == 1
     assert final.returncode == 0, final.stdout
     assert (state / f"zellij@{pins['zellij']}").exists()
     assert "Bootstrap complete" in final.stdout
@@ -345,6 +344,7 @@ esac
     assert not prompt_target.exists()
     theme_approved = run(Confirm(), Deny(), Deny())
     assert theme_approved.returncode == 0, theme_approved.stdout
+    assert "Missing mise tools:" not in theme_approved.stdout
     assert (prompt_target / "powerlevel10k.zsh-theme").exists()
     # Font offer is tied to active Zsh prompt config, not a Ghostty executable.
     assert "Download and install 4 missing font" in theme_approved.stdout, theme_approved.stdout
