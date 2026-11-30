@@ -7,6 +7,10 @@ ROOT=$(git -C "$(dirname "${BASH_SOURCE[0]}")" rev-parse --show-toplevel)
 source "$ROOT/src/lib/common.sh"
 # shellcheck source=src/lib/logging.sh
 source "$ROOT/src/lib/logging.sh"
+
+export DOTFILES_BOOTSTRAP_SUMMARY=true
+trap 'bootstrap_on_exit "$?"' EXIT
+
 # shellcheck source=src/lib/os.sh
 source "$ROOT/src/lib/os.sh"
 # shellcheck source=src/lib/mise.sh
@@ -182,6 +186,8 @@ main() {
         set -euo pipefail
         root=$DOTFILES_BOOTSTRAP_ROOT
         source "$root/src/lib/common.sh"
+        source "$root/src/lib/logging.sh"
+        trap '\''bootstrap_on_exit "$?"'\'' EXIT
         bash "$root/src/lib/setup/update.sh" --apply --require-current
         [[ "$(git -C "$root" symbolic-ref --quiet --short HEAD)" == main ]] || {
             report_error "Checkout is not on main; bootstrap skipped."
@@ -220,6 +226,7 @@ main() {
 
     if ! mise=$(mise_command); then
         log 'Mise is not installed; later provisioning was skipped.'
+        status_line 33 2 '✗ Bootstrap stopped: mise is not installed.'
         exit 0
     fi
     mise_supports_dot "$mise" || die 'mise 2026.11.9 or newer is required for native machine bootstrap.'
@@ -318,7 +325,7 @@ main() {
             installed=$((installed + 1))
         done
     fi
-    printf '✓ mise tools: %s already installed, %s installed, %s skipped.\n' "$unchanged" "$installed" "$skipped"
+    status_line 32 1 "✓ mise tools: $unchanged already installed, $installed installed, $skipped skipped."
 
 
     # Each configured target is handled independently. A conflict never prevents
@@ -362,7 +369,7 @@ main() {
         error "Bootstrap incomplete. Dotfiles: $dotfiles_status; Neovim: $nvim_status."
         return 1
     fi
-    printf '✓ Bootstrap complete. Dotfiles: %s.\n' "$dotfiles_status"
+    status_line 32 1 "✓ Bootstrap complete. Dotfiles: $dotfiles_status."
 }
 
 main "$@"

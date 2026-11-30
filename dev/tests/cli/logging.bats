@@ -362,9 +362,34 @@ run_step "Installing first" sleep 0.2
 run_step "Installing second" sleep 0.2
 SH
   chmod +x "$runner"
-  run env TERM=xterm XDG_STATE_HOME="$STATE" DOTFILES_GUM="$fake" \
+  run env TERM=xterm NO_COLOR=1 XDG_STATE_HOME="$STATE" DOTFILES_GUM="$fake" \
     LOGGING="$LOGGING" script -q -e -c "$runner" /dev/null
   [ "$status" -eq 0 ]
   [[ "$output" == *$'\r\033[2K✓ Installing first\r\n⠋ Installing second'* ]]
   [[ "$output" == *$'\r\033[2K✓ Installing second\r'* ]]
+}
+
+@test "terminal failure summary is red unless NO_COLOR is set" {
+  [[ "$(uname -s)" == Linux ]] || skip "Linux PTY fixture"
+  command -v script >/dev/null || skip "script not installed"
+  runner="$BATS_TEST_TMPDIR/status-runner"
+  cat >"$runner" <<'SH'
+#!/usr/bin/env bash
+set -euo pipefail
+source "$LOGGING"
+trap 'bootstrap_on_exit "$?"' EXIT
+logging_init
+exit 7
+SH
+  chmod +x "$runner"
+  run env TERM=xterm NO_COLOR= XDG_STATE_HOME="$STATE" LOGGING="$LOGGING" \
+    script -q -e -c "$runner" /dev/null
+  [ "$status" -eq 7 ]
+  [[ "$output" == *$'\033[1;31m✗ Bootstrap failed (exit 7).\033[0m'* ]]
+  [[ "$output" == *'Log:'* ]]
+  run env TERM=xterm NO_COLOR=1 XDG_STATE_HOME="$STATE" LOGGING="$LOGGING" \
+    script -q -e -c "$runner" /dev/null
+  [ "$status" -eq 7 ]
+  [[ "$output" == *'✗ Bootstrap failed (exit 7).'* ]]
+  [[ "$output" != *$'\033['* ]]
 }

@@ -1,5 +1,10 @@
 #!/usr/bin/env bash
 # Sourced helper: caller owns shell options. Only wrap noninteractive, nonsecret commands.
+# Also support callers that source this library directly.
+if ! declare -F status_line >/dev/null; then
+    # shellcheck source=src/lib/common.sh
+    source "$(dirname "${BASH_SOURCE[0]}")/common.sh"
+fi
 
 logging_init() {
     local state_dir log_dir scope=${DOTFILES_LOG_SCOPE:-bootstrap}
@@ -33,12 +38,25 @@ info() { log "$@"; }
 warn() {
     if [[ -n "${DOTFILES_LOG_FILE:-}" ]]; then
         printf '[warn] %s\n' "$*" >>"$DOTFILES_LOG_FILE" || :
-        printf '✗ %s (continuing)\n' "$*" >&2
+        status_line 33 2 "✗ $* (continuing)"
     else
         printf '[warn] %s\n' "$*" >&2
     fi
 }
 error() { report_error "$@"; }
+
+# Called by the bootstrap entry point and its pre-update coordinator. A
+# successful exec handoff replaces the coordinator without running its EXIT trap.
+bootstrap_on_exit() {
+    local status=$1
+    if ((status != 0)); then
+        printf '\n' >&2
+        status_line '1;31' 2 "✗ Bootstrap failed (exit $status)."
+        if [[ -n "${DOTFILES_LOG_FILE:-}" ]]; then
+            printf '  Log: %s\n' "$DOTFILES_LOG_FILE" >&2
+        fi
+    fi
+}
 
 # Animate in Bash before Gum is installed or if its renderer fails.
 logging_fallback_spin() {
@@ -167,12 +185,12 @@ run_step() {
         line_end=$'\r\n'
     fi
     if ((status == 0)); then
-        printf '✓ %s%s' "$description" "$line_end"
+        status_line 32 1 "✓ $description" "$line_end"
     else
-        if [[ "$private" == true ]]; then
-            printf '✗ %s failed (exit %s).%s' "$description" "$status" "$line_end" >&2
+        if [[ "$private" == true || "${DOTFILES_BOOTSTRAP_SUMMARY:-false}" == true ]]; then
+            status_line 31 2 "✗ $description failed (exit $status)." "$line_end"
         else
-            printf '✗ %s failed (exit %s). Log: %s%s' "$description" "$status" "$DOTFILES_LOG_FILE" "$line_end" >&2
+            status_line 31 2 "✗ $description failed (exit $status). Log: $DOTFILES_LOG_FILE" "$line_end"
         fi
     fi
     return "$status"

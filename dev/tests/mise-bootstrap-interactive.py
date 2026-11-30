@@ -247,7 +247,16 @@ esac
                 os.close(slave)
         [run_log] = set(log_dir.glob("bootstrap-*")) - prior_logs
         result.diagnostics = run_log.read_text()
-        for line in result.stdout.splitlines():
+        lines = [line for line in result.stdout.splitlines() if line.strip()]
+        summary = f"✗ Bootstrap failed (exit {result.returncode})."
+        log_line = f"  Log: {run_log}"
+        if result.returncode:
+            assert lines[-2:] == [summary, log_line], result.stdout
+            assert lines.count(summary) == 1 and lines.count(log_line) == 1, result.stdout
+            lines = lines[:-2]
+        else:
+            assert not any(line.startswith("✗ Bootstrap failed") for line in lines), result.stdout
+        for line in lines:
             if line.strip():
                 assert (line.startswith(("✓ ", "✗ ", "… "))
                         or (line.startswith("? ") and line.rstrip().endswith("[y/N]"))
