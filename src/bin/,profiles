@@ -196,6 +196,29 @@ capture_profile_preview() {
     return "$status"
 }
 
+# Update the caller's changed/pending flags only for actual or declined work.
+reconcile_profile_artifacts() {
+    local preview
+    preview=$(capture_profile_preview mise -C / install --dry-run) || die 'Tool preview failed.'
+    if [[ "$preview" == 'mise all tools are installed' ]]; then
+        status_line 32 1 '✓ All tools are installed'
+    elif confirm "Install the previewed tools (plan: $DOTFILES_LOG_FILE)?"; then
+        run_step 'Installing mise tools' mise -C / install || die 'Tool installation failed.'
+        changed=true
+    else
+        pending=true
+    fi
+    preview=$(capture_profile_preview mise -C / dot apply --dry-run) || die 'Dotfile preview failed.'
+    if [[ "$preview" == 'mise files: all files are applied' ]]; then
+        status_line 32 1 '✓ All dotfiles are applied'
+    elif confirm "Apply previewed dotfiles without forcing conflicts (plan: $DOTFILES_LOG_FILE)?"; then
+        run_step 'Applying mise dotfiles' mise -C / dot apply || die 'Dotfile application failed.'
+        changed=true
+    else
+        pending=true
+    fi
+}
+
 main() {
     export DOTFILES_VERBOSE=false
     local arg
@@ -213,7 +236,7 @@ main() {
     done
     [[ -t 0 && -t 1 ]] || die 'An interactive terminal is required.'
     local tool owner repos selected repo name target manifest config_dir rc
-    local changed=false pending=false enabled preselected='' operation preview
+    local changed=false pending=false enabled preselected='' operation fresh
     local -a choose_args=(--no-limit --header 'Select desired personal profiles (space to toggle, enter to confirm)')
     for tool in git gh gum mise jq; do
         command -v "$tool" >/dev/null || die "$tool is required; run Base bootstrap first."
@@ -295,19 +318,24 @@ main() {
         name="${repo#*/.dotfiles-profile-}"
         target="$config_dir/conf.d/$name"
         manifest="$target/mise.$name.toml"
+        fresh=false
         if [[ -e "$target" || -L "$target" ]]; then
             validate_checkout "$target" "$repo"
             if update_profile "$target" "$name"; then
                 changed=true
             fi
         else
-            confirm "Clone $repo into $target?" || { pending=true; continue; }
+            confirm "Clone $repo into $target?" || {
+                pending=true
+                continue
+            }
             mkdir -p "$config_dir/conf.d"
             run_step --terminal-input "Cloning profile $name" gh repo clone "$repo" "$target" || die 'Clone failed.'
             changed=true
+            fresh=true
         fi
         [[ -f "$manifest" && ! -L "$manifest" ]] || die "Expected regular profile manifest: $manifest"
-        if profile_is_trusted "$target" "$name" "$manifest"; then
+        if [[ "$fresh" == false ]] && profile_is_trusted "$target" "$name" "$manifest"; then
             status_line 32 1 "✓ Profile $name is trusted"
         else
             log "Review the checkout at $target before trusting it."
@@ -324,24 +352,7 @@ main() {
     done 3<<<"$selected"
     [[ "$changed" == true || -n "$selected" ]] || return 0
 
-    preview=$(capture_profile_preview mise -C / install --dry-run) || die 'Tool preview failed.'
-    if [[ "$preview" == 'mise all tools are installed' ]]; then
-        status_line 32 1 '✓ All tools are installed'
-    elif confirm "Install the previewed tools (plan: $DOTFILES_LOG_FILE)?"; then
-        run_step 'Installing mise tools' mise -C / install || die 'Tool installation failed.'
-        changed=true
-    else
-        pending=true
-    fi
-    preview=$(capture_profile_preview mise -C / dot apply --dry-run) || die 'Dotfile preview failed.'
-    if [[ "$preview" == 'mise files: all files are applied' ]]; then
-        status_line 32 1 '✓ All dotfiles are applied'
-    elif confirm "Apply previewed dotfiles without forcing conflicts (plan: $DOTFILES_LOG_FILE)?"; then
-        run_step 'Applying mise dotfiles' mise -C / dot apply || die 'Dotfile application failed.'
-        changed=true
-    else
-        pending=true
-    fi
+    reconcile_profile_artifacts
     if [[ "$changed" == true ]]; then
         status_line 32 1 '✓ Profile changes saved. Run exec zsh to activate.'
     elif [[ "$pending" == false ]]; then
