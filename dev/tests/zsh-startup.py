@@ -185,6 +185,6 @@ with tempfile.TemporaryDirectory(prefix="dotfiles-zsh-startup-") as temporary:
 
     highlight = home / ".local/share/dotfiles/zsh-syntax-highlighting"
     highlight.mkdir(parents=True)
-    (highlight / "zsh-syntax-highlighting.zsh").write_text("typeset -g _DOTFILES_HIGHLIGHT_LOADED=yes\\n".replace("\\n", "\n"))
+    (highlight / "zsh-syntax-highlighting.zsh").write_text("typeset -g _DOTFILES_HIGHLIGHT_LOADED=yes\n")
     assert "HIGHLIGHT=yes" in run('print -r -- "HIGHLIGHT=${_DOTFILES_HIGHLIGHT_LOADED:-off}"', interactive=True).stdout
     assert "HIGHLIGHT=off" in run('print -r -- "HIGHLIGHT=${_DOTFILES_HIGHLIGHT_LOADED:-off}"').stdout

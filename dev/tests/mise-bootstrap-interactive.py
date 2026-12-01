@@ -102,6 +102,10 @@ case "$*" in
   "bootstrap repos apply --dry-run") echo 'raw repository preview'; exit 0 ;;
   "bootstrap repos apply --yes")
     case "$MISE_GLOBAL_CONFIG_FILE" in
+      */syntax-highlighting.toml)
+        mkdir -p "$HOME/.local/share/dotfiles/zsh-syntax-highlighting/.git"
+        : > "$HOME/.local/share/dotfiles/zsh-syntax-highlighting/zsh-syntax-highlighting.zsh"
+        ;;
       */autosuggestions.toml)
         mkdir -p "$HOME/.local/share/dotfiles/zsh-autosuggestions/.git"
         : > "$HOME/.local/share/dotfiles/zsh-autosuggestions/zsh-autosuggestions.zsh"
@@ -116,6 +120,9 @@ case "$*" in
     ;;
   "bootstrap repos status --missing")
     case "$MISE_GLOBAL_CONFIG_FILE" in
+      */syntax-highlighting.toml)
+        [[ -f "$HOME/.local/share/dotfiles/zsh-syntax-highlighting/zsh-syntax-highlighting.zsh" ]]
+        ;;
       */autosuggestions.toml)
         [[ -f "$HOME/.local/share/dotfiles/zsh-autosuggestions/zsh-autosuggestions.zsh" ]]
         ;;
@@ -282,7 +289,7 @@ esac
     # Already installed tools are neither offered nor reinstalled.
     existing = f"argc@{pins['argc']}"
     (state / existing).touch()
-    approved = run(Confirm(), Confirm(), Confirm(), Deny(), Deny(), Deny())
+    approved = run(Confirm(), Confirm(), Confirm(), Deny(), Deny(), Deny(), Deny())
     assert approved.stdout.count("? Install these mise tools?") == 1
     assert f"  {existing}" not in approved.stdout
     assert all(f"  {name}@{version}" in approved.stdout for name, version in pins.items() if name != "argc")
@@ -317,6 +324,7 @@ esac
     optional_repo_manifests = (
         str(ROOT / "src/lib/setup/prompt.toml"),
         str(ROOT / "src/lib/setup/autosuggestions.toml"),
+        str(ROOT / "src/lib/setup/syntax-highlighting.toml"),
     )
     assert all(any(line.startswith(manifest + "|-C /") for manifest in optional_repo_manifests)
                for line in calls if "bootstrap repos" in line), calls
@@ -341,7 +349,7 @@ esac
     assert f"  zellij@{pins['zellij']}" in repeated.stdout
     assert f"  zoxide@{pins['zoxide']}" not in repeated.stdout
 
-    final = run(Confirm(), Deny(), Deny(), Deny())
+    final = run(Confirm(), Deny(), Deny(), Deny(), Deny())
     assert final.stdout.count("? Install these mise tools?") == 1
     assert final.returncode == 0, final.stdout
     assert (state / f"zellij@{pins['zellij']}").exists()
@@ -351,7 +359,7 @@ esac
     # Prompt is offered separately, after machine tools, with one approval.
     prompt_target = home / ".local/share/dotfiles/powerlevel10k"
     assert not prompt_target.exists()
-    theme_approved = run(Confirm(), Deny(), Deny())
+    theme_approved = run(Confirm(), Deny(), Deny(), Deny())
     assert theme_approved.returncode == 0, theme_approved.stdout
     assert "Missing mise tools:" not in theme_approved.stdout
     assert (prompt_target / "powerlevel10k.zsh-theme").exists()
@@ -362,11 +370,14 @@ esac
     # The second optional plugin has separate consent, and repeated installs are skipped.
     plugin_target = home / ".local/share/dotfiles/zsh-autosuggestions"
     assert not plugin_target.exists()
-    plugin_approved = run(Deny(), Confirm())
+    plugin_approved = run(Deny(), Confirm(), Deny())
     assert plugin_approved.returncode == 0, plugin_approved.stdout
     assert (plugin_target / "zsh-autosuggestions.zsh").exists()
     assert any(line.startswith(str(ROOT / "src/lib/setup/autosuggestions.toml") + "|-C / bootstrap repos apply --yes")
                for line in log.read_text().splitlines()), log.read_text()
+    highlight_approved = run(Deny(), Confirm())
+    assert highlight_approved.returncode == 0, highlight_approved.stdout
+    assert (home / ".local/share/dotfiles/zsh-syntax-highlighting/zsh-syntax-highlighting.zsh").exists()
     before_prompt_repeat = sum("bootstrap repos apply --yes" in line for line in log.read_text().splitlines())
     prompt_repeat = run()
     assert prompt_repeat.returncode == 0
