@@ -84,3 +84,18 @@ SH
   [ "$status" -eq 0 ]
   [ "$output" = "pr view --web" ]
 }
+
+@test "delta pager and interactive filter fall back when delta is missing" {
+  [ "$(git config delta.features)" = decorations ]
+  [ "$(git config delta.navigate)" = true ]
+  mkdir "$BATS_TEST_TMPDIR/fallback-bin"
+  ln -s "$(command -v cat)" "$BATS_TEST_TMPDIR/fallback-bin/cat"
+  pager=$(git config core.pager)
+  filter=$(git config interactive.diffFilter)
+  run env PATH="$BATS_TEST_TMPDIR/fallback-bin" /bin/sh -c "$pager" <<<plain
+  [ "$status" -eq 0 ]
+  [ "$output" = plain ]
+  run env PATH="$BATS_TEST_TMPDIR/fallback-bin" /bin/sh -c "$filter" <<<plain
+  [ "$status" -eq 0 ]
+  [ "$output" = plain ]
+}
