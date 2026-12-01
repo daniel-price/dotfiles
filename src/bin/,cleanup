@@ -282,6 +282,7 @@ main() {
     remove_tools
     remove_plugin "$home/.local/share/dotfiles/powerlevel10k" https://github.com/romkatv/powerlevel10k.git 35833ea15f14b71dbcebc7e54c104d8d56ca5268
     remove_plugin "$home/.local/share/dotfiles/zsh-autosuggestions" https://github.com/zsh-users/zsh-autosuggestions.git e52ee8ca55bcc56a17c828767a3f98f22a68d4eb
+    remove_plugin "$home/.local/share/dotfiles/zsh-syntax-highlighting" https://github.com/zsh-users/zsh-syntax-highlighting.git db085e4661f6aafd24e5acb5b2e17e4dd5dddf3e
     remove_repo "$config/nvim" '^(https://github\.com/|git@github\.com:)daniel-price/lazyvim(\.git)?$'
     for path in "$data/nvim" "$cache/nvim" "$state/nvim"; do remove_artifact "$path"; done
     for path in "$cache"/p10k-instant-prompt-*.zsh "$home"/.zcompdump*; do remove_artifact "$path"; done
