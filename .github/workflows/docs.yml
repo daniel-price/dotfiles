@@ -24,7 +24,9 @@ jobs:
         with:
           version: "2026.11.9"
           install: false
-      - name: Install argc for generated command reference
+      - name: Install development tools
+        env:
+          MISE_GITHUB_TOKEN: ${{ github.token }}
         run: bash dev/scripts/install-dev-tools.sh
       - name: Install Zensical
         run: bash dev/scripts/install-docs-deps.sh
