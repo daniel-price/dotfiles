@@ -8,12 +8,30 @@
     autoStash = true
 [core]
     editor = nvim
+    # Base pins delta; preserve Git output even before it has been installed.
+    pager = "if command -v delta >/dev/null 2>&1; then exec delta; else exec cat; fi"
 [init]
     defaultBranch = main
 [help]
     autocorrect = prompt
 [pager]
     branch = false
+
+[interactive]
+    diffFilter = "if command -v delta >/dev/null 2>&1; then exec delta --color-only --features=interactive --navigate; else exec cat; fi"
+[delta]
+    features = decorations
+    navigate = true
+[delta "interactive"]
+    keep-plus-minus-markers = false
+[delta "decorations"]
+    commit-decoration-style = blue ol
+    commit-style = raw
+    file-style = omit
+    hunk-header-decoration-style = blue box
+    hunk-header-file-style = red
+    hunk-header-line-number-style = "#067a00"
+    hunk-header-style = file line-number syntax
 
 [alias]
     a = add
