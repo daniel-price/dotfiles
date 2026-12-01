@@ -345,6 +345,8 @@ main() {
             die "Optional font setup failed; check the preceding error."
         bash "$ROOT/src/lib/setup/setup-autosuggestions.sh" --apply ||
             die "Optional autosuggestions setup failed; check the preceding error."
+        bash "$ROOT/src/lib/setup/setup-syntax-highlighting.sh" --apply ||
+            die "Optional syntax highlighting setup failed; check the preceding error."
     else
         log 'Skipping optional Zsh components: Zsh is unavailable.'
     fi

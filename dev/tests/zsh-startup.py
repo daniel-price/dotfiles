@@ -182,3 +182,9 @@ with tempfile.TemporaryDirectory(prefix="dotfiles-zsh-startup-") as temporary:
     assert inactive.returncode == 0 and not log.exists(), inactive.stdout
 
     print("PASS: Native mise Zsh startup, aliases, prompt and autosuggestions")
+
+    highlight = home / ".local/share/dotfiles/zsh-syntax-highlighting"
+    highlight.mkdir(parents=True)
+    (highlight / "zsh-syntax-highlighting.zsh").write_text("typeset -g _DOTFILES_HIGHLIGHT_LOADED=yes\\n".replace("\\n", "\n"))
+    assert "HIGHLIGHT=yes" in run('print -r -- "HIGHLIGHT=${_DOTFILES_HIGHLIGHT_LOADED:-off}"', interactive=True).stdout
+    assert "HIGHLIGHT=off" in run('print -r -- "HIGHLIGHT=${_DOTFILES_HIGHLIGHT_LOADED:-off}"').stdout

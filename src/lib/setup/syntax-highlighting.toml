@@ -1,0 +1,6 @@
+# zsh-syntax-highlighting 0.8.0, pinned release commit.
+[bootstrap.repos]
+"~/.local/share/dotfiles/zsh-syntax-highlighting" = { url = "https://github.com/zsh-users/zsh-syntax-highlighting.git", ref = "db085e4661f6aafd24e5acb5b2e17e4dd5dddf3e" }
+
+[settings]
+auto_install = false

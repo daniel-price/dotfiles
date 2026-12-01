@@ -131,3 +131,8 @@ if [[ -o interactive && -n "${ZELLIJ:-}" ]] && (( $+commands[zellij] )); then
   add-zsh-hook chpwd _dotfiles_zellij_tab_name_update
   _dotfiles_zellij_tab_name_update
 fi
+
+# Load syntax highlighting last, after interactive widgets have been registered.
+if [[ -o interactive && -r "$HOME/.local/share/dotfiles/zsh-syntax-highlighting/zsh-syntax-highlighting.zsh" ]]; then
+  source "$HOME/.local/share/dotfiles/zsh-syntax-highlighting/zsh-syntax-highlighting.zsh"
+fi
