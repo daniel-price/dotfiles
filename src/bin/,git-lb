@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+set -eu
+
+git reflog --format=%gs HEAD | sed -n 's/^checkout: moving from .* to //p' | awk '!seen[$0]++' | while IFS= read -r branch; do
+    ref=refs/heads/$branch
+    git show-ref --verify --quiet "$ref" || continue
+    printf '%s: %s - %s\n' "$(git log -1 --format=%cr "$ref")" "$branch" "$(git log -1 --format=%s "$ref")"
+done | awk 'NR <= 20'

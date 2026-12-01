@@ -1,0 +1,6 @@
+#!/usr/bin/env bash
+set -eu
+
+[[ $# == 1 ]] || { echo 'Usage: git commit-pr COMMIT' >&2; exit 2; }
+sha=$(git rev-parse --verify "$1^{commit}")
+gh pr list --search "$sha" --state merged --json url --jq '.[0].url // empty'

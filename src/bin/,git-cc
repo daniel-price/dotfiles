@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+set -eu
+
+git log -1 --pretty=%B
+sha=$(git rev-parse HEAD)
+printf '%s\n' "$sha"
+printf '%s\n' "$sha" | ,copy

@@ -1,0 +1,5 @@
+#!/usr/bin/env bash
+set -eu
+
+base=$(,git-merge-base)
+git rebase -i "$base" "$@"

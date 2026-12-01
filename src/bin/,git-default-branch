@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+set -eu
+
+git symbolic-ref --quiet --short refs/remotes/origin/HEAD || { echo 'Default branch unknown; run git remote set-head origin --auto' >&2; exit 1; }

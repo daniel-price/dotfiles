@@ -76,19 +76,32 @@
     aacm = !git add -A . && git commit -m
     amend = commit --amend -m
     # Use the cached origin default branch; do not guess if it is unknown.
-    default-branch = "!f() { git symbolic-ref --quiet --short refs/remotes/origin/HEAD || { echo 'Default branch unknown; run git remote set-head origin --auto' >&2; return 1; }; }; f"
-    dm = "!f() { base=$(git default-branch) && git diff \"$base\" \"$@\"; }; f"
+    default-branch = !,git-default-branch
+    dm = !,git-dm
     la = "!git config --get-regexp '^alias\\.'"
     find = "!f() { git ls-files | grep -i -- \"$@\"; }; f"
     # Unique recently checked-out local branches, with their latest commit details.
-    lb = "!f() { git reflog --format=%gs HEAD | sed -n 's/^checkout: moving from .* to //p' | awk '!seen[$0]++' | while IFS= read -r branch; do ref=refs/heads/$branch; git show-ref --verify --quiet \"$ref\" || continue; printf '%s: %s - %s\\n' \"$(git log -1 --format=%cr \"$ref\")\" \"$branch\" \"$(git log -1 --format=%s \"$ref\")\"; done | head -n 20; }; f"
+    lb = !,git-lb
     p = !git push origin HEAD
     plo = pull origin
     pu = !git push -u origin HEAD && gh pr create --web
     pr = !gh pr view --web
-    rbom = "!f() { git fetch origin && base=$(git default-branch) && git rebase \"$base\" \"$@\"; }; f"
-    rbih = "!f() { case \"$1\" in ''|*[!0-9]*|0) echo 'Usage: git rbih <commit-count>' >&2; return 2;; esac; n=$1; shift; git rebase -i \"HEAD~$n\" \"$@\"; }; f"
+    rbom = !,git-rbom
+    rbih = !,git-rbih
     searchDiffLog = log --source --all -S
+    cb = !,git-cb
+    cc = !,git-cc
+    mom = !,git-mom
+    plom = !,git-plom
+    mergeBase = !,git-merge-base
+    rb = !,git-rb
+    new-pr = !,git-new-pr
+    open-pr-number = !,git-open-pr-number
+    web-url = !,git-web-url
+    commit-pr = !,git-commit-pr
+    fix = commit -m \"fix: fixup\"
+    mainOrMaster = !,git-default-branch
+    so = !git fetch && git switch
 
 # Machine-local overrides, including GitHub CLI credential helpers.
 # Git resolves this relative to the installed XDG config symlink.
