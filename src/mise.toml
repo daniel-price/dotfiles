@@ -29,6 +29,7 @@ ghostty = { ppa = "mkasberg/ghostty-ubuntu" }
 "~/.config/atuin/config.toml" = { source = "home/.config/atuin/config.toml", mode = "symlink" }
 "~/.config/stylua.toml" = { source = "home/.config/stylua.toml", mode = "symlink" }
 "~/.config/zellij/config.kdl" = { source = "home/.config/zellij/config.kdl", mode = "symlink" }
+"~/.config/zellij/layouts/default.kdl" = { source = "home/.config/zellij/layouts/default.kdl", mode = "symlink" }
 "~/.config/ghostty/config" = { source = "home/.config/ghostty/config", mode = "symlink" }
 
 [settings]

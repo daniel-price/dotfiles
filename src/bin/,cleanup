@@ -242,7 +242,7 @@ main() {
     fi
 
     remove_link "$home/.zshrc" .config/zsh/zshrc src/home/.zshrc
-    for path in git/config atuin/config.toml ghostty/config zellij/config.kdl stylua.toml; do
+    for path in git/config atuin/config.toml ghostty/config zellij/config.kdl zellij/layouts/default.kdl stylua.toml; do
         remove_link "$config/$path" ".config/$path" "src/home/.config/$path"
     done
     remove_link "$config/mise/config.toml" setup/global-mise.toml src/home/.config/mise/config.toml
