@@ -100,3 +100,18 @@ fi
 if [[ -o interactive ]] && (( $+commands[atuin] )); then
   eval "$(atuin init zsh --disable-up-arrow)"
 fi
+
+# doc: Zellij tab names | Rename the active tab to the Git root or current directory on directory changes.
+if [[ -o interactive && -n "${ZELLIJ:-}" ]] && (( $+commands[zellij] )); then
+  _dotfiles_zellij_tab_name_update() {
+    [[ "$ZSH_SUBSHELL" -eq 0 && -n "${ZELLIJ:-}" ]] || return 0
+    local root tab_name
+    root=$(command git rev-parse --show-toplevel 2>/dev/null) || root=$PWD
+    tab_name=${root:t}
+    [[ -n "$tab_name" ]] || return 0
+    command zellij action rename-tab "$tab_name" >/dev/null 2>&1 || :
+  }
+  autoload -Uz add-zsh-hook
+  add-zsh-hook chpwd _dotfiles_zellij_tab_name_update
+  _dotfiles_zellij_tab_name_update
+fi

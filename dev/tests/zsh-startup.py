@@ -154,4 +154,31 @@ with tempfile.TemporaryDirectory(prefix="dotfiles-zsh-startup-") as temporary:
     no_plugin = run('print -r -- "PLUGIN=${_DOTFILES_AUTOSUGGESTIONS_LOADED:-off}"')
     assert no_plugin.returncode == 0 and "PLUGIN=off" in no_plugin.stdout, no_plugin.stdout
 
+    # Zellij renames on startup and directory changes, but never outside a session.
+    zellij = bin_dir / "zellij"
+    zellij.write_text(
+        '#!/bin/sh\n'
+        'printf "%s\\n" "$*" >> "$DOTFILES_TEST_ZELLIJ_LOG"\n'
+    )
+    zellij.chmod(0o755)
+    log = home / "zellij.log"
+    project = home / "project with spaces"
+    project.mkdir()
+    subprocess.run(["git", "init", "-q", str(project)], check=True)
+    child = project / "child"
+    child.mkdir()
+    outside = home / "outside"
+    outside.mkdir()
+    test_env = {"ZELLIJ": "1", "DOTFILES_TEST_ZELLIJ_LOG": str(log)}
+    renamed = run('cd "$HOME/project with spaces/child"; cd "$HOME/outside"',
+                  interactive=True, overrides=test_env)
+    assert renamed.returncode == 0, renamed.stdout
+    assert log.read_text().splitlines()[-2:] == [
+        "action rename-tab project with spaces", "action rename-tab outside"
+    ], log.read_text()
+    log.unlink()
+    inactive = run('cd "$HOME/outside"', interactive=True,
+                   overrides={**test_env, "ZELLIJ": ""})
+    assert inactive.returncode == 0 and not log.exists(), inactive.stdout
+
     print("PASS: Native mise Zsh startup, aliases, prompt and autosuggestions")

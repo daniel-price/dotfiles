@@ -55,3 +55,7 @@ Headless machines can decline the OS package offer; noninteractive bootstrap wil
 2. Press Right Arrow then Enter; it should navigate to the bookmarked directory.
 3. Type an earlier non-bookmark command prefix; a history-based suggestion should appear.
 4. Check `zi` and Tab completion, then test starting Zsh without the optional plugin.
+
+## Zellij tab names
+
+Inside an interactive Zellij session, the active tab follows the Git repository root (or current directory outside Git) on shell startup and directory changes. Outside Zellij nothing is renamed.
