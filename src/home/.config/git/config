@@ -46,7 +46,9 @@
     br = branch
     brd = branch -d
     current-branch = branch --show-current
+    currentBranch = branch --show-current
     d = diff
+    dp = diff -p
     ds = diff --staged
     f = fetch
     gr = grep -Ii
@@ -71,6 +73,7 @@
     # Stage and commit from the repository root (Git shell alias semantics).
     aca = !git add . && git commit --amend --no-edit
     acm = !git add . && git commit -m
+    aacm = !git add -A . && git commit -m
     amend = commit --amend -m
     # Use the cached origin default branch; do not guess if it is unknown.
     default-branch = "!f() { git symbolic-ref --quiet --short refs/remotes/origin/HEAD || { echo 'Default branch unknown; run git remote set-head origin --auto' >&2; return 1; }; }; f"
@@ -80,6 +83,7 @@
     # Unique recently checked-out local branches, with their latest commit details.
     lb = "!f() { git reflog --format=%gs HEAD | sed -n 's/^checkout: moving from .* to //p' | awk '!seen[$0]++' | while IFS= read -r branch; do ref=refs/heads/$branch; git show-ref --verify --quiet \"$ref\" || continue; printf '%s: %s - %s\\n' \"$(git log -1 --format=%cr \"$ref\")\" \"$branch\" \"$(git log -1 --format=%s \"$ref\")\"; done | head -n 20; }; f"
     p = !git push origin HEAD
+    plo = pull origin
     pu = !git push -u origin HEAD && gh pr create --web
     pr = !gh pr view --web
     rbom = "!f() { git fetch origin && base=$(git default-branch) && git rebase \"$base\" \"$@\"; }; f"

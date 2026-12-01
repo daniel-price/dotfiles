@@ -85,6 +85,18 @@ SH
   [ "$output" = "pr view --web" ]
 }
 
+@test "legacy portable Git aliases work without machine-specific dependencies" {
+  [ "$(git currentBranch)" = topic ]
+  printf 'new\n' >new.txt
+  git aacm "add new file"
+  [ "$(git log -1 --format=%s)" = "add new file" ]
+  printf 'change\n' >>new.txt
+  run git dp
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"+change"* ]]
+  [ "$(git config alias.plo)" = "pull origin" ]
+}
+
 @test "delta pager and interactive filter fall back when delta is missing" {
   [ "$(git config delta.features)" = decorations ]
   [ "$(git config delta.navigate)" = true ]
