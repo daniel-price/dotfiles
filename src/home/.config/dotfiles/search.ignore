@@ -1,0 +1,11 @@
+# Directory names excluded at any depth.
+.git/
+node_modules/
+dist/
+build/
+target/
+.cache/
+__pycache__/
+.venv/
+venv/
+.history/

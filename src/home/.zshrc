@@ -84,6 +84,22 @@ if [[ -o interactive && "${TERM_PROGRAM:-}" != vscode ]]; then
   fi
   unset _dotfiles_p10k_theme
 fi
+# Shared search exclusions, independent of Git tracking.
+_dotfiles_search_dir="$HOME/.config/dotfiles"
+if [[ -r "$_dotfiles_search_dir/search.ignore" ]]; then
+  rg() {
+    command rg --ignore-file "$HOME/.config/dotfiles/search.ignore" "$@"
+  }
+  fd() {
+    command fd --ignore-file "$HOME/.config/dotfiles/search.ignore" "$@"
+  }
+  if (( $+commands[fd] )); then
+    export FZF_DEFAULT_COMMAND='fd --type f --hidden --ignore-file "$HOME/.config/dotfiles/search.ignore"'
+    export FZF_CTRL_T_COMMAND="$FZF_DEFAULT_COMMAND"
+    export FZF_ALT_C_COMMAND='fd --type d --hidden --ignore-file "$HOME/.config/dotfiles/search.ignore"'
+  fi
+fi
+unset _dotfiles_search_dir
 unset _dotfiles_zsh_dir
 
 # doc: inline autosuggestions | Bookmark-first suggestions, then command history.

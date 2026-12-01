@@ -19,6 +19,7 @@ ghostty = { ppa = "mkasberg/ghostty-ubuntu" }
 "brew-cask:ghostty" = { os = "macos" }
 
 [dotfiles]
+"~/.config/dotfiles/search.ignore" = { source = "home/.config/dotfiles/search.ignore", mode = "symlink" }
 # Bootstrap the normal mise global config without a second copy of Base.
 # Keep the module file beside it so mise's env selection discovers it. These
 # targets are never force-overwritten; an existing user config is a conflict.
