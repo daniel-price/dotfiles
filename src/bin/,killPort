@@ -1,0 +1,33 @@
+#!/usr/bin/env bash
+# Terminate TCP listeners on a local port after explicit approval.
+set -euo pipefail
+
+if [[ ${1:-} == --help ]]; then
+    echo 'Usage: ,killPort PORT'
+    exit 0
+fi
+if [[ $# != 1 || ! $1 =~ ^[0-9]{1,5}$ ]] || (( 10#$1 < 1 || 10#$1 > 65535 )); then
+    echo 'Usage: ,killPort PORT (1-65535)' >&2
+    exit 2
+fi
+port=$((10#$1))
+command -v lsof >/dev/null || { echo 'lsof is required.' >&2; exit 1; }
+listeners() {
+    lsof -nP -t -iTCP:"$port" -sTCP:LISTEN | sort -u
+}
+pids=$(listeners) || :
+if [[ -z $pids ]]; then
+    echo "No visible TCP listeners on port $port."
+    exit 0
+fi
+lsof -nP -iTCP:"$port" -sTCP:LISTEN
+[[ -t 0 ]] || { echo 'Interactive confirmation required.' >&2; exit 1; }
+printf 'Send SIGTERM to these processes? [y/N] '
+read -r answer
+[[ $answer == y || $answer == Y ]] || exit 0
+current=$(listeners) || :
+[[ $current == "$pids" ]] || { echo 'Listeners changed; rerun the command.' >&2; exit 1; }
+while IFS= read -r pid; do
+    [[ $pid =~ ^[0-9]+$ && $pid -gt 1 ]] || exit 1
+    kill -TERM "$pid"
+done <<< "$pids"
