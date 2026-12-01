@@ -12,17 +12,21 @@ with tempfile.TemporaryDirectory(prefix="dotfiles-reset-") as scratch:
     home = Path(scratch).resolve()
     config = home / ".config"
     (config / "git").mkdir(parents=True)
-    (config / "zellij").mkdir()
+    (config / "zellij/layouts").mkdir(parents=True)
     old = home / ".dotfiles"
     (home / ".zshrc").symlink_to(old / "scripts/setup/../../.config/zsh/zshrc")
     (config / "git/config").write_text("unrelated")
     (config / "zellij/config.kdl").symlink_to(home / "foreign")
+    layout = config / "zellij/layouts/default.kdl"
+    layout.symlink_to(old / "src/home/.config/zellij/layouts/default.kdl")
     env = {**os.environ, "HOME": str(home), "XDG_CONFIG_HOME": str(config),
            "XDG_DATA_HOME": str(home / ".local/share"), "XDG_CACHE_HOME": str(home / ".cache"),
            "XDG_STATE_HOME": str(home / ".local/state"), "PATH": "/usr/bin:/bin"}
     preview = subprocess.run(["bash", str(SCRIPT)], env=env, text=True,
                              capture_output=True, check=True)
     assert "Remove managed link" in preview.stdout, preview
+    assert str(layout) in preview.stdout, preview
+    assert layout.is_symlink()
     assert "Existing non-symlink" in preview.stderr, preview
     assert "Unrelated symlink" in preview.stderr, preview
     assert (home / ".zshrc").is_symlink()
