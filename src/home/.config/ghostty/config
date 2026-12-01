@@ -1,2 +1,5 @@
 # Powerlevel10k's recommended Nerd Font on Linux and macOS.
 font-family = MesloLGS NF
+
+# Preserve the previous macOS Option-key behaviour (native character entry).
+macos-option-as-alt = false
