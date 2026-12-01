@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+before=$(git rev-parse HEAD)
+,git-save-wip "$@"
+after=$(git rev-parse HEAD)
+if [[ $before != "$after" ]]; then
+    # Keep the checkpoint reachable without leaving a WIP commit on the branch.
+    git update-ref "refs/wip/$after" "$after"
+    git reset --mixed "$before"
+fi

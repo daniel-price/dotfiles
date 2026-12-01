@@ -1,0 +1,19 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+if (( $# > 1 )); then
+    echo 'Usage: git save-wip [message]' >&2
+    exit 2
+fi
+cd "$(git rev-parse --show-toplevel)"
+branch=$(git symbolic-ref --quiet --short HEAD || git rev-parse --short HEAD)
+subject="WIP: $branch - $(date '+%Y-%m-%d %H:%M')"
+if [[ -n ${1:-} ]]; then
+    subject="$subject - $1"
+fi
+git add -A
+if git diff --cached --quiet; then
+    exit 0
+fi
+body=$(git -c core.quotePath=true diff --cached --numstat --no-renames | awk -F '\t' '{ if ($1 == "-") printf "%s (binary)\n", $3; else printf "%s +%s/-%s\n", $3, $1, $2 }')
+git -c commit.gpgsign=false commit --no-verify -m "$subject" -m "$body"
