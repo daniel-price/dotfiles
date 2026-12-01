@@ -46,7 +46,8 @@ repositories owned by the authenticated account named `.dotfiles-profile-persona
 or `.dotfiles-profile-personal-<suffix>`. Each must contain a matching
 `mise.personal.toml` or `mise.personal-<suffix>.toml` at its root.
 
-Review each checkout before approving trust and selection. The command preserves
-existing environments, never pulls existing checkouts, and previews tools and
-dotfiles before separately asking to install or apply them. Deselect manually
-in `~/.config/mise/miserc.local.toml`; nothing is automatically removed.
+Review profile code before approving a clone, fast-forward update or activation.
+Mise treats global configuration as trusted, so there is no separate trust prompt.
+The command preserves existing environments and previews tools and dotfiles before
+asking to install or apply changes. Unchanged profiles require no further approval.
+Deselect a profile in the picker to disable it and review removal of its managed symlinks.
