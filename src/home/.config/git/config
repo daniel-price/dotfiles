@@ -34,6 +34,8 @@
     hunk-header-style = file line-number syntax
 
 [alias]
+    save-wip = !,git-save-wip
+    snapshot = !,git-snapshot
     a = add
     aa = add -A
     ap = add -p
