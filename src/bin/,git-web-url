@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+set -eu
+
+gh repo view --json url --jq .url "$@"

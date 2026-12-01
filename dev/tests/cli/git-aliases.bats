@@ -1,6 +1,7 @@
 #!/usr/bin/env bats
 
 setup() {
+  export PATH="$BATS_TEST_DIRNAME/../../../src/bin:$PATH"
   export GIT_CONFIG_NOSYSTEM=1
   export GIT_CONFIG_GLOBAL="$BATS_TEST_DIRNAME/../../../src/home/.config/git/config"
   export GIT_AUTHOR_NAME=Test GIT_AUTHOR_EMAIL=test@example.invalid

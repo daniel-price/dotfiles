@@ -1,0 +1,5 @@
+#!/usr/bin/env bash
+set -eu
+
+base=$(,git-default-branch)
+git pull origin "${base#origin/}" "$@"

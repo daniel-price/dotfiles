@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+set -eu
+
+gh pr view --json number --jq .number "$@"

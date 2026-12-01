@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+set -eu
+
+branch=$(git branch --show-current)
+[[ -n $branch ]] || { echo 'Detached HEAD' >&2; exit 1; }
+printf '%s\n' "$branch"
+printf '%s\n' "$branch" | ,copy
