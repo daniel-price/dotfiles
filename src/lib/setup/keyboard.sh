@@ -8,8 +8,14 @@ ROOT=$(git -C "$(dirname "${BASH_SOURCE[0]}")" rev-parse --show-toplevel)
 source "$ROOT/src/lib/common.sh"
 
 main() {
-    [[ "${1:-}" == --apply && $# -eq 1 ]] ||
-        die 'Usage: bash src/lib/setup/keyboard.sh --apply'
+    case "$*" in
+    '' | --apply | --restore | '--restore --apply') ;;
+    -h | --help)
+        printf '%s\n' 'Usage: bash src/lib/setup/keyboard.sh [--apply | --restore [--apply]]'
+        return 0
+        ;;
+    *) die 'Unknown arguments; use --help.' ;;
+    esac
 
     case "$(uname -s)" in
     Darwin) strategy=macos ;;
@@ -29,7 +35,11 @@ main() {
     esac
 
     # No environment-derived path is executable; every strategy is allowlisted.
-    bash "$ROOT/src/lib/setup/platforms/keyboard/$strategy.sh" --apply
+    if [[ "$strategy" == macos && "${1:-}" != --apply ]]; then
+        log 'macOS keyboard preview and restore are not implemented yet; see the keyboard guide.'
+        return 0
+    fi
+    bash "$ROOT/src/lib/setup/platforms/keyboard/$strategy.sh" "$@"
 }
 
 main "$@"
