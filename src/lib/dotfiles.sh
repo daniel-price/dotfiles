@@ -1,8 +1,11 @@
 #!/usr/bin/env bash
 # Deploy mise-managed dotfiles without allowing one conflict to block others.
 
+# shellcheck source=src/lib/config-backup.sh
+source "$(dirname "${BASH_SOURCE[0]}")/config-backup.sh"
+
 apply_reviewed_dotfiles() {
-    local mise=$1 status_json rows state target backup timestamp suffix
+    local mise=$1 status_json rows state mode target backup timestamp suffix backup_run='' entry
     local failed=0 missing_count=0 conflict_count=0
     local -a missing=() conflicts=() apply_step=(run_concise)
     if declare -F run_provision_step >/dev/null 2>&1 && [[ -n "${DOTFILES_LOG_FILE:-}" ]]; then
@@ -68,11 +71,27 @@ apply_reviewed_dotfiles() {
         fi
     done <<<"$rows"
 
+    # Only create a private recovery run when there are pending changes.
+    if ((missing_count > 0 || conflict_count > 0)); then
+        backup_run=$(config_backup_begin) || {
+            report_error 'Could not create configuration recovery records; no dotfiles changed.'
+            return 1
+        }
+        log "Configuration recovery run: ${backup_run##*/}"
+    fi
+
     if ((missing_count > 0)); then
         if confirm "Apply $missing_count missing mise-managed dotfile(s)?"; then
             for target in "${missing[@]}"; do
-                if ! "${apply_step[@]}" "$mise" -C / dot apply --yes "$target"; then
-                    report_error "Dotfile apply failed: $target"
+                if [[ -e "$target" || -L "$target" ]] ||
+                    ! entry=$(config_backup_record "$backup_run" "$target" ''); then
+                    report_error "Could not record missing dotfile safely: $target"
+                    failed=1
+                    continue
+                fi
+                if ! "${apply_step[@]}" "$mise" -C / dot apply --yes "$target" ||
+                    ! config_backup_applied "$entry" "$target"; then
+                    report_error "Dotfile apply or recovery recording failed: $target"
                     failed=1
                 fi
             done
@@ -98,6 +117,11 @@ apply_reviewed_dotfiles() {
                 suffix=$((suffix + 1))
                 backup="$target.backup-$timestamp-$suffix"
             done
+            if ! entry=$(config_backup_record "$backup_run" "$target" "$backup"); then
+                report_error "Could not record dotfile backup: $target"
+                failed=1
+                continue
+            fi
             if ! mv -- "$target" "$backup"; then
                 report_error "Could not back up dotfile: $target"
                 failed=1
@@ -110,10 +134,14 @@ apply_reviewed_dotfiles() {
                 if [[ ! -e "$target" && ! -L "$target" ]]; then
                     if mv -- "$backup" "$target"; then
                         log "Restored $target after failed deployment."
+                        touch "$entry/restored" || report_error "Could not mark recovery record complete: $target"
                     else
                         report_error "Could not restore dotfile backup: $backup"
                     fi
                 fi
+            elif ! config_backup_applied "$entry" "$target"; then
+                report_error "Could not record applied link: $target"
+                failed=1
             fi
         done
     fi

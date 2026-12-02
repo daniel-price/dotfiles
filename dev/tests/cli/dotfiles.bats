@@ -4,6 +4,7 @@ setup() {
   COMMON="$BATS_TEST_DIRNAME/../../../src/lib/common.sh"
   DOTFILES="$BATS_TEST_DIRNAME/../../../src/lib/dotfiles.sh"
   export HOME="$BATS_TEST_TMPDIR/home"
+  export XDG_STATE_HOME="$HOME/.local/state"
   export ACTION_LOG="$BATS_TEST_TMPDIR/actions"
   export FAKE_SOURCE="$BATS_TEST_TMPDIR/source"
   export FAKE_FINAL_STATUS=0
@@ -144,4 +145,58 @@ run_dotfiles() {
   run run_dotfiles
   [ "$status" -eq 0 ]
   [ ! -s "$ACTION_LOG" ]
+}
+
+restore_run() {
+  bash -c 'source "$1"; source "$2"; confirm() { return 0; }; config_backup_restore_run "$3" "$4"' \
+    _ "$COMMON" "$DOTFILES" "$1" "$2"
+}
+
+@test "configuration restore previews then restores original file and removes new link" {
+  export APPROVE_CONFLICTS=1
+  printf 'original\n' >"$HOME/.config/zellij/config.kdl"
+  export FAKE_ROWS
+  FAKE_ROWS=$(printf 'differs\t%s\nmissing\t%s\n' "$HOME/.config/zellij/config.kdl" "$HOME/.zshrc")
+  run run_dotfiles
+  [ "$status" -eq 0 ]
+  runs=("$XDG_STATE_HOME"/dotfiles/config-backups/run-*)
+  [ "${#runs[@]}" -eq 1 ]
+
+  run restore_run "${runs[0]}" false
+  [ "$status" -eq 0 ]
+  [ -L "$HOME/.zshrc" ]
+  [ -L "$HOME/.config/zellij/config.kdl" ]
+
+  run restore_run "${runs[0]}" true
+  [ "$status" -eq 0 ]
+  [ ! -L "$HOME/.zshrc" ]
+  [ ! -e "$HOME/.zshrc" ]
+  [ ! -L "$HOME/.config/zellij/config.kdl" ]
+  [ "$(cat "$HOME/.config/zellij/config.kdl")" = original ]
+
+  run restore_run "${runs[0]}" true
+  [ "$status" -eq 0 ]
+}
+
+@test "restore preserves a changed target and its original backup" {
+  export APPROVE_CONFLICTS=1
+  ln -s ../old-config "$HOME/.config/zellij/config.kdl"
+  export FAKE_ROWS
+  FAKE_ROWS=$(printf 'differs\t%s\n' "$HOME/.config/zellij/config.kdl")
+  run run_dotfiles
+  [ "$status" -eq 0 ]
+  runs=("$XDG_STATE_HOME"/dotfiles/config-backups/run-*)
+  rm "$HOME/.config/zellij/config.kdl"
+  printf 'new user content\n' >"$HOME/.config/zellij/config.kdl"
+
+  run restore_run "${runs[0]}" true
+  [ "$status" -ne 0 ]
+  [ "$(cat "$HOME/.config/zellij/config.kdl")" = 'new user content' ]
+  backups=("$HOME"/.config/zellij/config.kdl.backup-*)
+  [ "$(readlink "${backups[0]}")" = ../old-config ]
+
+  rm "$HOME/.config/zellij/config.kdl"
+  run restore_run "${runs[0]}" true
+  [ "$status" -eq 0 ]
+  [ "$(readlink "$HOME/.config/zellij/config.kdl")" = ../old-config ]
 }
