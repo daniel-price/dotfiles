@@ -276,6 +276,7 @@ MISE
         python3 "$ROOT/dev/tests/podman-setup.py"
         python3 "$ROOT/dev/tests/prompt-setup.py"
         python3 "$ROOT/dev/tests/font-setup.py"
+        python3 "$ROOT/dev/tests/keyboard-setup.py"
         python3 "$ROOT/dev/tests/autosuggestions-setup.py"
         python3 "$ROOT/dev/tests/dev-setup-interactive.py"
     else
