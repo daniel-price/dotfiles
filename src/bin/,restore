@@ -1,0 +1,38 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)
+# shellcheck source=src/lib/common.sh
+source "$ROOT/lib/common.sh"
+# shellcheck source=src/lib/config-backup.sh
+source "$ROOT/lib/config-backup.sh"
+
+usage() {
+    printf '%s\n' 'Usage: ,restore [--list | RUN [--apply]]' \
+        'List bootstrap configuration backups, or preview one run.' \
+        'With --apply, confirm and restore the recorded files and symlinks.'
+}
+
+main() {
+    local root run apply=false
+    root=$(config_backup_root)
+    case "${1:---list}" in
+    --help | -h) usage; return 0 ;;
+    --list)
+        [[ $# -le 1 ]] || die 'Unexpected argument.'
+        for run in "$root"/run-*; do
+            [[ -d "$run" && ! -L "$run" ]] || continue
+            printf '%s\n' "${run##*/}"
+        done
+        return 0
+        ;;
+    esac
+    [[ $# -le 2 && "$1" == run-* && "$1" != */* ]] || die 'Select a run from ,restore --list.'
+    if [[ $# -eq 2 ]]; then
+        [[ "$2" == --apply ]] || die 'Unknown argument.'
+        apply=true
+    fi
+    config_backup_restore_run "$root/$1" "$apply"
+}
+
+main "$@"
