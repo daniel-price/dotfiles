@@ -15,6 +15,15 @@ bash ~/.dotfiles/src/bin/,bootstrap --no-update
 ,bootstrap
 ```
 
+The updater shows changes to the Base machine manifest and exact tool pins before
+asking to move the checkout. Bootstrap then separately asks to install missing
+pinned versions; it does not run an unpinned `mise upgrade`.
+
+For an intentional tool version upgrade, change the pins in
+`src/home/.config/mise/base-tools.toml` in a reviewed PR, merge it, and run
+`,bootstrap`. To review an already checked-out revision without moving it,
+run `,bootstrap --no-update`.
+
 Use `,bootstrap -v` or `,bootstrap --verbose` to stream full command output. By default, bootstrap displays only task progress, ticks/crosses and interactive prompts. Confirmation prompts begin with `?`. Answered prompts are cleared on supported terminals: approvals give way to progress, while declines remain as a cross labelled `Declined`. Routine messages, package previews and subprocess diagnostics are written to private logs under `${XDG_STATE_HOME:-~/.local/state}/dotfiles/logs/`. After mise installs the pinned Gum version, eligible steps use a spinner that clears and becomes a tick or cross on the same line. Before Gum is installed (or if its renderer fails), the same steps use an animated Bash spinner. Non-TTY execution prints only completed statuses. Ctrl+C cancels the active step rather than triggering a renderer fallback. No shell restart is required. On Linux, sudo authenticates before the OS package installation spinner starts; expired authorisation fails rather than prompting behind the spinner. Homebrew and login-shell changes retain native authentication prompts. Secret-bearing commands must not use logged steps.
 
 ## Restore configuration after bootstrap
@@ -29,7 +38,26 @@ bash ~/.dotfiles/src/bin/,restore RUN --apply
 
 Replace RUN with the listed run ID. Preview is read-only; applying prompts for each target, restores original files and symlinks, and removes links that were absent before bootstrap. Changed targets are refused rather than overwritten. Retain the old checkout, adjacent backups and recovery records until migration is verified. Restore the newest relevant run first; do not run bootstrap and restore concurrently. If a crash occurs before the applied link is recorded, restore may refuse the target: inspect the adjacent backup and restore it manually. Backups from older bootstrap versions are not automatically indexed.
 
-This is configuration recovery, not full system rollback: packages, login shell, Neovim checkout and plugin state, and optional setup/profile changes are outside its scope. To roll back a normal pinned configuration update, use a known-good revision with `,bootstrap --no-update` (external dependencies may need separate restoration).
+This is configuration recovery, not full system rollback: packages, login shell, Neovim checkout and plugin state, and optional setup/profile changes are outside its scope. To roll back Base pins, first make sure the checkout is clean. From the checkout,
+inspect and select a known-good commit without resetting main:
+
+```sh
+git status --short
+git log --oneline
+git diff HEAD GOOD -- src/home/.config/mise/base-tools.toml src/mise.toml
+git switch --detach GOOD
+bash src/bin/,bootstrap --no-update
+```
+
+Replace GOOD with a reviewed commit SHA that supports this bootstrap command.
+This reselects and installs the old pinned Base tools if available; it does not
+uninstall newer versions or undo OS package changes. Bootstrap can still fetch
+the separate LazyVim checkout even with `--no-update`; it is not a Neovim rollback.
+Profiles and other external components are also outside this procedure.
+Return to current Base with `git switch main` and run `,bootstrap --no-update`
+to apply its pins again. Review each prompt. Do not use a separate worktree
+for this procedure: managed symlinks should continue pointing into the normal
+checkout.
 
 ## Personal profiles
 
