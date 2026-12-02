@@ -14,7 +14,10 @@ main() {
     '') ;;
     --apply) write=true ;;
     --restore) mode=restore ;;
-    '--restore --apply') mode=restore; write=true ;;
+    '--restore --apply')
+        mode=restore
+        write=true
+        ;;
     *) die 'Usage: cosmic.sh [--apply | --restore [--apply]]' ;;
     esac
 
