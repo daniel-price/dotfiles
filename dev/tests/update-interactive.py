@@ -61,6 +61,9 @@ with tempfile.TemporaryDirectory(prefix="dotfiles-update-") as scratch:
             "#!/usr/bin/env bash\n"
             f"printf '%s\\n' '{version}' >> \"$MOCK_BOOTSTRAP_MARKER\"\n"
         )
+        pins = seed / "src/home/.config/mise/base-tools.toml"
+        pins.parent.mkdir(parents=True, exist_ok=True)
+        pins.write_text(f'[tools]\nnode = "{version[1:]}.0.0"\n')
         git("-C", seed, "add", ".")
         git("-C", seed, "commit", "-qm", f"bootstrap {version}")
         git("-C", seed, "push", "-q", "origin", "main")
@@ -126,6 +129,8 @@ exec "@GIT@" "$@"
 
     status, out = run([script, "--apply"], (Confirm(), Deny()))
     assert status == 0 and "Fast-forward declined" in out, out
+    assert "Machine configuration changes" in out, out
+    assert '-node = "1.0.0"' in out and '+node = "2.0.0"' in out, out
     assert git("-C", checkout, "rev-parse", "HEAD") == old
     assert git("-C", checkout, "rev-parse", "refs/remotes/origin/main") == new
     status, out = run([script, "--apply", "--require-current"], (Confirm(), Confirm()),

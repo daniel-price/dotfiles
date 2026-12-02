@@ -160,6 +160,21 @@ main() {
     git -C "$ROOT" show-ref --verify --quiet refs/remotes/origin/main ||
         die 'Fetched origin/main is unavailable.'
 
+    # Preview the actual reviewed machine pins before consenting to a checkout
+    # update, even in quiet bootstrap. Do not resolve or install newer releases.
+    target=$(git -C "$ROOT" rev-parse refs/remotes/origin/main) ||
+        die 'Could not resolve the fetched update target.'
+    pins=$(git -C "$ROOT" diff --no-ext-diff --no-textconv HEAD "$target" -- \
+        src/home/.config/mise/base-tools.toml src/mise.toml) ||
+        die 'Could not preview machine configuration changes.'
+    if [[ -n "$pins" ]]; then
+        log "Machine configuration changes (current checkout -> $target):"
+        log "$pins"
+        if [[ -n "${DOTFILES_LOG_FILE:-}" && "${DOTFILES_VERBOSE:-false}" != true ]]; then
+            printf '%s\n' 'Machine configuration changes:' "$pins"
+        fi
+    fi
+
     if git -C "$ROOT" show-ref --verify --quiet refs/heads/main; then
         counts=$(git -C "$ROOT" rev-list --left-right --count refs/heads/main...refs/remotes/origin/main) ||
             die 'Could not compare local main with fetched origin/main.'
