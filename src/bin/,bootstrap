@@ -13,6 +13,8 @@ trap 'bootstrap_on_exit "$?"' EXIT
 
 # shellcheck source=src/lib/os.sh
 source "$ROOT/src/lib/os.sh"
+# shellcheck source=src/lib/checksum.sh
+source "$ROOT/src/lib/checksum.sh"
 # shellcheck source=src/lib/mise.sh
 source "$ROOT/src/lib/mise.sh"
 # shellcheck source=src/lib/nvim.sh
@@ -56,24 +58,6 @@ main() {
         printf '%s\n' "${output%% *}"
     }
 
-    installer_sha256() {
-        local platform=$1 installer=$2 output
-        case "$platform" in
-        debian)
-            command -v sha256sum >/dev/null 2>&1 ||
-                return 1
-            output=$(sha256sum "$installer") || return 1
-            ;;
-        macos)
-            command -v shasum >/dev/null 2>&1 ||
-                return 1
-            output=$(shasum -a 256 "$installer") || return 1
-            ;;
-        *) return 1 ;;
-        esac
-        printf '%s\n' "${output%% *}"
-    }
-
     ensure_mise() {
         local platform=$1 target existing version installer checksum directory
         [[ -n "${HOME:-}" && -d "$HOME" ]] ||
@@ -113,7 +97,7 @@ main() {
             rm -f -- "$installer"
             die 'Could not download the mise installer.'
         fi
-        if ! checksum=$(installer_sha256 "$platform" "$installer"); then
+        if ! checksum=$(sha256_file "$platform" "$installer"); then
             rm -f -- "$installer"
             die 'Could not verify the mise installer SHA-256.'
         fi

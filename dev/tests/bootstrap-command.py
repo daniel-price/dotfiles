@@ -15,7 +15,7 @@ with tempfile.TemporaryDirectory(prefix="dotfiles-bootstrap-command-") as scratc
     (checkout / "src/bin").mkdir(parents=True)
     (checkout / "src/lib/setup").mkdir(parents=True)
     (checkout / "src/lib").mkdir(parents=True, exist_ok=True)
-    for library in ("common.sh", "logging.sh", "os.sh", "mise.sh", "nvim.sh", "dotfiles.sh", "config-backup.sh", "machine-tools.sh", "login-shell.sh"):
+    for library in ("common.sh", "logging.sh", "os.sh", "checksum.sh", "mise.sh", "nvim.sh", "dotfiles.sh", "config-backup.sh", "machine-tools.sh", "login-shell.sh"):
         (checkout / "src/lib" / library).write_text((ROOT / "src/lib" / library).read_text())
     (checkout / "src/bin/,bootstrap").write_text(LAUNCHER.read_text())
     (checkout / "src/lib/setup/update.sh").write_text("""#!/usr/bin/env bash
