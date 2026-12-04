@@ -288,7 +288,7 @@ main() {
     else
         preview_step "$mise" -C / bootstrap packages apply --dry-run ||
             die 'Could not preview OS package installation.'
-        if confirm "Install missing OS packages (Zsh, wl-clipboard on Linux, and Ghostty; on Linux, Ghostty uses the unofficial mkasberg PPA for future updates; full plan in $DOTFILES_LOG_FILE)?"; then
+        if confirm "Install missing OS packages (including Ghostty and Bitwarden; on Linux, Ghostty uses the unofficial mkasberg PPA and Bitwarden uses the configured user Flatpak remote; full plan in $DOTFILES_LOG_FILE)?"; then
             install_reviewed_packages "$platform" "$mise" || return $?
             if ! command -v zsh >/dev/null 2>&1 || ! zsh --version >/dev/null 2>&1; then
                 die 'OS package installation finished but zsh is still unavailable.'
