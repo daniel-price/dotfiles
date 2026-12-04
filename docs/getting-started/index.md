@@ -9,6 +9,12 @@ git clone https://github.com/daniel-price/dotfiles.git ~/.dotfiles
 bash ~/.dotfiles/src/bin/,bootstrap --no-update
 ```
 
+Bitwarden Desktop is included in the Base package manifest: a user-scoped
+Flatpak on Pop!_OS and a Homebrew cask on macOS. On Linux, this assumes Flatpak
+and the user-scoped Flathub remote are already available, as on a normal Pop!_OS
+desktop. On a minimal Linux installation, configure those before installing the
+reviewed OS packages.
+
 ## Update
 
 ```sh
