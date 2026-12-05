@@ -216,7 +216,7 @@ main() {
 
     if ! mise=$(mise_command); then
         log 'Mise is not installed; later provisioning was skipped.'
-        status_line 33 2 '✗ Bootstrap stopped: mise is not installed.'
+        status_warning 'Bootstrap stopped: mise is not installed.'
         exit 0
     fi
     mise_supports_dot "$mise" || die 'mise 2026.11.9 or newer is required for native machine bootstrap.'
@@ -249,7 +249,7 @@ main() {
     done <<<"$tool_specs"
 
     if ((missing_count > 0)); then
-        printf '%s\n' 'Missing mise tools:'
+        status_review 'Missing mise tools:'
         printf '  %s\n' "${missing_tools[@]}"
         if confirm 'Install these mise tools?'; then
             tools_approved=true
@@ -314,7 +314,7 @@ main() {
             installed=$((installed + 1))
         done
     fi
-    status_line 32 1 "✓ mise tools: $unchanged already installed, $installed installed, $skipped skipped."
+    status_success "mise tools: $unchanged already installed, $installed installed, $skipped skipped."
 
 
     # Each configured target is handled independently. A conflict never prevents
@@ -360,7 +360,7 @@ main() {
         error "Bootstrap incomplete. Dotfiles: $dotfiles_status; Neovim: $nvim_status."
         return 1
     fi
-    status_line 32 1 "✓ Bootstrap complete. Dotfiles: $dotfiles_status."
+    status_success "Bootstrap complete. Dotfiles: $dotfiles_status."
 }
 
 main "$@"
