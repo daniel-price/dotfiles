@@ -134,9 +134,14 @@ exec "@GIT@" "$@"
     assert git("-C", checkout, "rev-parse", "HEAD") == old
     assert git("-C", checkout, "rev-parse", "refs/remotes/origin/main") == new
     # Quiet bootstrap keeps the exact changed lines but omits Git diff metadata.
-    update_log = base / "update.log"
+    state_dir = home / ".local/state"
+    log_dir = state_dir / "dotfiles/logs"
+    log_dir.mkdir(parents=True, mode=0o700)
+    update_log = log_dir / "bootstrap-test"
+    update_log.touch(mode=0o600)
     status, out = run([script, "--apply"], (Confirm(), Deny()),
-                      {"DOTFILES_LOG_FILE": str(update_log), "DOTFILES_VERBOSE": "false"})
+                      {"DOTFILES_LOG_FILE": str(update_log), "DOTFILES_VERBOSE": "false",
+                       "XDG_STATE_HOME": str(state_dir), "DOTFILES_LOG_SCOPE": "bootstrap"})
     assert status == 0, out
     assert "Machine configuration changes:" in out, out
     assert '-node = "1.0.0"' in out and '+node = "2.0.0"' in out, out
