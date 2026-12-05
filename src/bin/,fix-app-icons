@@ -71,8 +71,10 @@ def candidates(app_id, catalog):
         return [], False
     # Names and individual reverse-DNS components are conservative suggestions,
     # not proof. All repairs still require confirmation.
+    # Java and other launchers may expose a fully qualified class name.
+    suffix = normalize(re.split(r"[.\-]", app_id)[-1])
     matches = [e for e in catalog.values()
-               if key == normalize(e.fields["Name"])
+               if normalize(e.fields["Name"]) in {key, suffix}
                or key in {normalize(part) for part in e.id.removesuffix(".desktop").split(".")}]
     return sorted(matches, key=lambda e: e.id), False
 
