@@ -26,6 +26,19 @@ identifier and an installed desktop entry explicitly:
 ,fix-app-icons --app-id WINDOW_ID --desktop-id APP.desktop --apply
 ```
 
-The command does not create launchers for apps without an installed desktop
-entry or repair missing icon files. Overrides may need refreshing after app
-updates. Restart the affected applications; COSMIC may need a session restart.
+## Create a missing launcher
+
+For a window without an installed desktop entry, `--apply` offers to create one.
+Enter the application name, launch command and icon (theme icon name or existing
+absolute image path). Review the entire generated desktop entry and confirm
+before it is written. The desktop ID and StartupWMClass use the detected window
+identifier. Existing desktop IDs are never overwritten by this operation.
+
+The launch command is parsed as executable and arguments, not executed as shell
+code. For a development application, specify the project directory explicitly
+in the arguments, e.g. `mise -C /absolute/project/path run run`. The executable
+must exist; theme icon names are not checked. No command is launched during
+creation. Delete the generated local desktop entry to undo it.
+
+Overrides may need refreshing after app updates. Restart the affected
+applications; COSMIC may need a session restart.
