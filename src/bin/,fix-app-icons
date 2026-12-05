@@ -6,6 +6,7 @@ import json
 import os
 from pathlib import Path
 import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -189,10 +190,96 @@ def write_override(entry, app_id, data_home):
     print(f"Written: {dest}")
 
 
+def launcher_id(app_id):
+    # Use the exact app ID as the desktop filename when possible, including
+    # for native Wayland. Never interpret window-provided IDs as paths.
+    if not re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_.-]*", app_id):
+        raise ValueError("application identifier cannot be used as a desktop filename")
+    return app_id + ".desktop"
+
+
+def desktop_exec(argv):
+    # Serialize literal argv, not a shell expression. Desktop entry string
+    # escaping and Exec quoting are separate layers; % is a field-code marker.
+    def quote(arg):
+        if not all(c.isprintable() for c in arg):
+            raise ValueError("launch arguments must not contain control characters")
+        arg = arg.replace("%", "%%")
+        if not arg or any(c.isspace() or c in "\"'\\><~|&;$*?#()\x60" for c in arg):
+            arg = '"' + re.sub(r'(["\\$\x60])', r'\\\1', arg) + '"'
+        return arg.replace("\\", "\\\\")
+    return " ".join(quote(arg) for arg in argv)
+
+
+def launcher_text(app_id, name, launch, icon):
+    launcher_id(app_id)
+    if not all(valid_id(value) and value == value.strip() for value in (name, icon)):
+        raise ValueError("name and icon must be nonempty, single-line values")
+    if "/" in icon:
+        icon_path = Path(icon).expanduser()
+        if not icon_path.is_absolute() or not icon_path.is_file():
+            raise ValueError("icon path must be an existing absolute file")
+        icon = str(icon_path)
+    argv = shlex.split(launch)
+    if not argv:
+        raise ValueError("launch command cannot be empty")
+    executable = os.path.expanduser(argv[0])
+    resolved = shutil.which(executable)
+    if not resolved or not Path(resolved).is_absolute():
+        raise ValueError("launch executable must exist on PATH or be an executable absolute path")
+    argv[0] = resolved
+    return (f"[Desktop Entry]\nType=Application\nName={name}\n"
+            f"Exec={desktop_exec(argv)}\nIcon={icon}\n"
+            f"StartupWMClass={app_id}\nTerminal=false\n")
+
+
+def write_launcher(app_id, content, data_home, data_dirs):
+    entry_id = launcher_id(app_id)
+    folder = data_home / "applications"
+    # Check even hidden or malformed entries: a new launcher must not shadow
+    # an existing desktop ID in any of the searched roots.
+    for root in (data_home, *data_dirs):
+        applications = root / "applications"
+        for path in applications.rglob("*.desktop"):
+            if str(path.relative_to(applications)).replace("/", "-") == entry_id:
+                raise ValueError(f"desktop ID already exists: {path}")
+    if folder.is_symlink():
+        raise ValueError("refusing symlinked applications directory")
+    folder.mkdir(parents=True, exist_ok=True)
+    dest = folder / entry_id
+    with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=folder,
+                                     prefix=".app-icon-", delete=False) as stream:
+        temp = Path(stream.name)
+        stream.write(content)
+    try:
+        temp.chmod(0o644)
+        os.link(temp, dest)  # atomic no-clobber, including broken symlinks
+    finally:
+        temp.unlink(missing_ok=True)
+    return dest
+
+
+def offer_launcher(app_id, data_home, data_dirs):
+    if input("Create a local launcher for this window? [y/N] ").strip().lower() not in ("y", "yes"):
+        return False
+    name = input("Application name (Enter to skip): ").strip()
+    if not name:
+        return False
+    launch = input("Launch command (executable and arguments; no shell expansion): ").strip()
+    icon = input("Icon (theme name or absolute image path): ").strip()
+    content = launcher_text(app_id, name, launch, icon)
+    print(f"New launcher: {data_home / 'applications' / launcher_id(app_id)}")
+    print(content, end="")
+    if input("Create this launcher? [y/N] ").strip().lower() not in ("y", "yes"):
+        return False
+    print(f"Written: {write_launcher(app_id, content, data_home, data_dirs)}")
+    return True
+
+
 def main():
     parser = argparse.ArgumentParser(prog=",fix-app-icons",
                                      description=__doc__)
-    parser.add_argument("--apply", action="store_true", help="approve each proposed repair")
+    parser.add_argument("--apply", action="store_true", help="approve repairs and optionally create missing launchers")
     parser.add_argument("--app-id", help="inspect a specific observed window identifier")
     parser.add_argument("--desktop-id", help="select an installed desktop entry explicitly")
     args = parser.parse_args()
@@ -231,7 +318,16 @@ def main():
         if matched:
             continue
         if not matches:
-            print(f"{app_id}: no matching desktop entry; use --app-id and --desktop-id.")
+            print(f"{app_id}: no matching desktop entry.")
+            if not args.apply:
+                print("  Run with --apply to create a local launcher, or select an existing entry with --desktop-id.")
+                continue
+            try:
+                if offer_launcher(app_id, data_home, roots):
+                    used.add(launcher_id(app_id))
+            except (OSError, ValueError) as error:
+                print(f"Launcher creation failed: {error}", file=sys.stderr)
+                failed = True
             continue
         if len(matches) > 1:
             print(f"{app_id}: ambiguous desktop entries:")
