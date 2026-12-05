@@ -22,6 +22,7 @@ nav = [
     { "Development and Git hooks" = "guides/development.md" },
     { "Add a tool" = "guides/add-tool.md" },
     { "Manage a dotfile" = "guides/manage-dotfile.md" },
+    { "Repair application icons" = "guides/app-icons.md" },
     { "Manage a secret" = "guides/manage-secret.md" },
     { "Mise modules" = "guides/mise-modules.md" },
   ] },
