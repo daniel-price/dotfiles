@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """Regression checks for app-icon detection and local overrides."""
 from pathlib import Path
+import sys
+from unittest.mock import patch
 import runpy
 import tempfile
 import unittest
@@ -11,6 +13,9 @@ entries = mod["entries"]
 candidates = mod["candidates"]
 corrected = mod["corrected"]
 write_override = mod["write_override"]
+launcher_text = mod["launcher_text"]
+write_launcher = mod["write_launcher"]
+offer_launcher = mod["offer_launcher"]
 
 DESKTOP = """[Desktop Entry]
 Type=Application
@@ -98,6 +103,48 @@ class AppIcons(unittest.TestCase):
     def test_reject_injected_key(self):
         with self.assertRaises(ValueError):
             corrected(DESKTOP, "x\nExec=bad")
+
+    def test_create_unmatched_launcher(self):
+        app_id = "dev-iron-launcher-DevelopmentClient"
+        icon = self.base / "app icon.png"
+        icon.touch()
+        content = launcher_text(app_id, "RuneLite Development",
+                                f'"{sys.executable}" "/project with spaces/run.py" 100%', str(icon))
+        self.assertIn(f"StartupWMClass={app_id}\n", content)
+        self.assertIn('"/project with spaces/run.py" 100%%', content)
+        self.assertIn(f"Icon={icon}\n", content)
+        self.assertFalse(self.user.exists())
+        dest = write_launcher(app_id, content, self.user, [self.system])
+        self.assertEqual(dest.name, app_id + ".desktop")
+        self.assertEqual(dest.read_text(), content)
+        self.assertTrue(candidates(app_id, self.catalog())[1])
+        with self.assertRaises(ValueError):
+            write_launcher(app_id, content, self.user, [self.system])
+
+    def test_creation_requires_final_approval(self):
+        with patch("builtins.input", side_effect=["yes", "Test", sys.executable,
+                                                  "application-x-executable", "no"]):
+            self.assertFalse(offer_launcher("test-app", self.user, [self.system]))
+        self.assertFalse(self.user.exists())
+        with patch("builtins.input", side_effect=["yes", "Test", sys.executable,
+                                                  "application-x-executable", "yes"]):
+            self.assertTrue(offer_launcher("test-app", self.user, [self.system]))
+        self.assertTrue((self.user / "applications/test-app.desktop").is_file())
+
+    def test_creation_refuses_hidden_collision_and_bad_values(self):
+        app_id = "hidden-app"
+        (self.source.parent / f"{app_id}.desktop").write_text("[Desktop Entry]\nHidden=true\n")
+        content = launcher_text(app_id, "Test", sys.executable, "application-x-executable")
+        with self.assertRaises(ValueError):
+            write_launcher(app_id, content, self.user, [self.system])
+        self.assertFalse(self.user.exists())
+        for bad_id in ("../unsafe", "bad\nExec=evil"):
+            with self.assertRaises(ValueError):
+                launcher_text(bad_id, "Test", sys.executable, "application-x-executable")
+        with self.assertRaises(ValueError):
+            launcher_text("test", "Test\nExec=evil", sys.executable, "application-x-executable")
+        with self.assertRaises(ValueError):
+            launcher_text("test", "Test", "/missing/executable", "application-x-executable")
 
     def test_hidden_user_entry_masks_system(self):
         dest = self.user / "applications" / self.source.name
