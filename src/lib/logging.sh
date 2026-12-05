@@ -120,9 +120,10 @@ logging_spin() (
 # Show only the failed step's output, not earlier successful steps or private
 # operations. Bound both bytes and lines and strip terminal control sequences.
 logging_failure_tail() {
-    local offset=$1 output
+    local offset=$1 end=$2 output
     output=$(
-        tail -c "+$((offset + 1))" "$DOTFILES_LOG_FILE" |
+        head -c "$end" "$DOTFILES_LOG_FILE" |
+            tail -c "+$((offset + 1))" |
             tail -c 16384 |
             LC_ALL=C sed -E 
 # Never wrap a command that needs the terminal for input (sudo/chsh/prompts).
@@ -186,6 +187,7 @@ run_step() {
         else
             "$@" </dev/null >>"$DOTFILES_LOG_FILE" 2>&1 || status=$?
         fi
+        output_end=$(wc -c <"$DOTFILES_LOG_FILE") || output_end=$output_offset
         printf '[exit %s]\n' "$status" >>"$DOTFILES_LOG_FILE" || warn 'Could not finish writing the step log.'
     fi
     # Explicit CRLF also works when terminal ONLCR is disabled.
@@ -201,7 +203,7 @@ run_step() {
             status_line 31 2 "✗ $description failed (exit $status). Log: $DOTFILES_LOG_FILE" "$line_end"
         fi
         if [[ "$private" != true && "${DOTFILES_VERBOSE:-false}" != true ]]; then
-            logging_failure_tail "$output_offset"
+            logging_failure_tail "$output_offset" "$output_end"
         fi
     fi
     return "$status"
@@ -228,7 +230,6 @@ preview_step() {
 }
 s|\033\\[[0-?]*[ -/]*[@-~]||g' |
             LC_ALL=C tr -d '\000-\010\013-\037\177' |
-            sed '$d' |
             tail -n 25
     ) || return 0
     if [[ -n "$output" ]]; then
@@ -334,7 +335,7 @@ preview_step() {
         "$@"
     fi
 }
-\n' output_offset=0
+\n' output_offset=0 output_end=0
     local -a pipeline_status
     case "${1:-}" in
     --sensitive)
