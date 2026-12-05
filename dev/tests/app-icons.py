@@ -58,6 +58,13 @@ class AppIcons(unittest.TestCase):
         self.assertFalse(matched)
         self.assertEqual(len(result), 2)
 
+    def test_java_class_matches_launcher_name(self):
+        (self.source.parent / "runelite.desktop").write_text(
+            DESKTOP.replace("Bitwarden", "RuneLite"))
+        result, matched = candidates("net-runelite-client-RuneLite", self.catalog())
+        self.assertFalse(matched)
+        self.assertEqual([e.id for e in result], ["runelite.desktop"])
+
     def test_insert_before_action(self):
         content = DESKTOP.replace("StartupWMClass=com.bitwarden.desktop\n", "")
         self.assertEqual(corrected(content, "bitwarden").split("[Desktop Action")[0].count(
