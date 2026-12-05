@@ -40,7 +40,7 @@ setup() {
   ' _ "$LOGGING"
   [ "$status" -eq 7 ]
   [[ "$output" == *'Broken tool failed (exit 7)'* ]]
-  [[ "$output" != *'expected failure'* ]]
+  [[ "$output" == *'expected failure'* ]]
   [[ "$output" == *'Log:'* ]]
   log=$(find "$STATE/dotfiles/logs" -type f -print -quit)
   grep -q 'expected failure' "$log"
@@ -92,7 +92,7 @@ setup() {
   ' _ "$LOGGING"
   [ "$status" -eq 9 ]
   [[ "$output" != *previous-step-output* ]]
-  [[ "$output" != *current-failure* ]]
+  [[ "$output" == *current-failure* ]]
   log=$(find "$STATE/dotfiles/logs" -type f -print -quit)
   grep -q 'current-failure' "$log"
   [[ "$output" == *'✗ Second'* ]]
@@ -392,4 +392,32 @@ SH
   [ "$status" -eq 7 ]
   [[ "$output" == *'✗ Bootstrap failed (exit 7).'* ]]
   [[ "$output" != *$'\033['* ]]
+}
+
+
+@test "quiet failure output is bounded and strips terminal control sequences" {
+  run env XDG_STATE_HOME="$STATE" bash -c '
+    set -euo pipefail
+    source "$1"
+    run_step "Broken tool" bash -c "for n in {1..40}; do echo diagnostic-line-\$n; done; printf \"\033[31mfinal diagnostic\033[0m\n\"; exit 4"
+  ' _ "$LOGGING"
+  [ "$status" -eq 4 ]
+  [[ "$output" == *"Error output (last 25 lines):"* ]]
+  [[ "$output" == *diagnostic-line-40* ]]
+  [[ "$output" != *diagnostic-line-1$'\n'* ]]
+  [[ "$output" == *"final diagnostic"* ]]
+  [[ "$output" != *$'\033'* ]]
+  log=$(find "$STATE/dotfiles/logs" -type f -print -quit)
+  grep -qx 'diagnostic-line-1' "$log"
+}
+
+@test "verbose failures do not repeat diagnostics" {
+  run env XDG_STATE_HOME="$STATE" DOTFILES_VERBOSE=true bash -c '
+    set -euo pipefail
+    source "$1"
+    run_step "Broken tool" bash -c "echo unique-diagnostic; exit 4"
+  ' _ "$LOGGING"
+  [ "$status" -eq 4 ]
+  [ "$(grep -c unique-diagnostic <<<"$output")" -eq 1 ]
+  [[ "$output" != *"Error output (last 25 lines):"* ]]
 }
