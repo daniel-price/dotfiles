@@ -24,7 +24,7 @@ main() {
     version=2.3.0
     base_image="ghcr.io/anomalyco/opencode:$version"
     # Bump the -rN suffix when changing the Containerfile, to avoid using stale builds.
-    image="localhost/dotfiles-opencode-sandbox:$version-r1"
+    image="localhost/dotfiles-opencode-sandbox:$version-r2"
     shared_image=$image
     profile_dir=
     project=$PWD
@@ -104,7 +104,7 @@ main() {
         [[ "$profile_name" =~ ^[a-z0-9]+(-[a-z0-9]+)*$ ]] || die 'Invalid profile directory name.'
         profile_context="$profile_dir/containers/opencode"
         [[ -f "$profile_context/Containerfile" ]] || die 'Profile Containerfile is missing.'
-        image="localhost/dotfiles-opencode-$profile_name:$version-r1"
+        image="localhost/dotfiles-opencode-$profile_name:$version-r2"
         log "Profile build context: $profile_context"
     fi
 
@@ -152,7 +152,7 @@ main() {
             fi
             podman pull "$base_image" || die 'OpenCode base image download failed.'
         fi
-        if ! confirm "Build $shared_image (adds Git from Alpine packages) with the reviewed Containerfile?"; then
+        if ! confirm "Build $shared_image (adds Bash and Git from Alpine packages) with the reviewed Containerfile?"; then
             log 'Declined image build; no agent launched.'
             exit 0
         fi
