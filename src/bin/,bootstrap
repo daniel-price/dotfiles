@@ -308,7 +308,7 @@ main() {
     if [[ "$tools_approved" == true ]]; then
         for spec in "${missing_tools[@]}"; do
             case "$spec" in gum@*) continue ;; esac
-            run_step "Installing $spec" "$mise" -C / install "$spec" || die "mise could not install $spec."
+            run_step "Installing $spec" "$mise" -C / install "$spec" || exit $?
             run_concise "$mise" -C / install --dry-run-code "$spec" ||
                 die "mise did not report $spec installed after the approved command."
             installed=$((installed + 1))
