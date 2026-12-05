@@ -171,7 +171,16 @@ main() {
         log "Machine configuration changes (current checkout -> $target):"
         log "$pins"
         if [[ -n "${DOTFILES_LOG_FILE:-}" && "${DOTFILES_VERBOSE:-false}" != true ]]; then
-            printf '%s\n' 'Machine configuration changes:' "$pins"
+            printf '%s\n' 'Machine configuration changes:'
+            local line
+            while IFS= read -r line; do
+                case "$line" in
+                '+++ b/'*) printf '  %s\n' "${line#+++ b/}" ;;
+                '--- '* | '+++ '*) ;;
+                '+'* | '-'*) printf '    %s\n' "$line" ;;
+                esac
+            done <<<"$pins"
+            printf '  Full diff: %s\n' "$DOTFILES_LOG_FILE"
         fi
     fi
 

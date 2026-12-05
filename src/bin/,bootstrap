@@ -1,6 +1,20 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+usage() {
+    printf '%s\n' 'Usage: ,bootstrap [-v|--verbose] [--no-update|--help]' \
+        'Offer approved update, then provision Zsh, pinned tools and optional plugins.' \
+        '--verbose: show full third-party command output.' \
+        '--no-update: provision checked-out version without fetching (stage-zero handoff).' \
+        'Missing mise tools share one approval; other setup actions are approved separately.'
+}
+
+# The common help route requires neither Git nor setup libraries.
+if [[ $# -eq 1 && ( "$1" == --help || "$1" == -h ) ]]; then
+    usage
+    exit 0
+fi
+
 ROOT=$(git -C "$(dirname "${BASH_SOURCE[0]}")" rev-parse --show-toplevel)
 
 # shellcheck source=src/lib/common.sh
@@ -43,14 +57,6 @@ main() {
         fi
     done
     set -- ${args[@]+"${args[@]}"}
-
-    usage() {
-        printf '%s\n' 'Usage: ,bootstrap [-v|--verbose] [--no-update|--help]' \
-            'Offer approved update, then provision Zsh, pinned tools and optional plugins.' \
-            '--verbose: show full third-party command output.' \
-            '--no-update: provision checked-out version without fetching (stage-zero handoff).' \
-            'Missing mise tools share one approval; other setup actions are approved separately.'
-    }
 
     mise_version() {
         local executable=$1 output

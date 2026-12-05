@@ -3,6 +3,7 @@
 
 from pathlib import Path
 import sys
+import subprocess
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -67,6 +68,18 @@ with tempfile.TemporaryDirectory() as temporary:
     changed = tools.render(machine, development)
     assert "| `neovim` | `99.1.0` |" in changed
     assert changed != tool_page
+
+# The common bootstrap help route must work without Git or a checkout.
+with tempfile.TemporaryDirectory() as temporary:
+    scratch = Path(temporary)
+    script = scratch / "bootstrap"
+    script.write_text((ROOT / "src/bin/,bootstrap").read_text())
+    result = subprocess.run(
+        ["/bin/bash", str(script), "--help"],
+        env={"HOME": temporary, "PATH": temporary},
+        capture_output=True, text=True, timeout=15, check=True,
+    )
+    assert result.stdout.startswith("Usage: ,bootstrap") and not result.stderr
 
 cli_page = cli.render()
 assert "## Update and bootstrap" in cli_page

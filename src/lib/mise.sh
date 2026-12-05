@@ -76,6 +76,10 @@ install_reviewed_packages() (
             error 'Could not authenticate for OS package installation.'
             return 1
         }
+        # sudo's password prompt may leave the cursor on the same line.
+        if [[ -t 2 ]]; then
+            printf '\n' >&2
+        fi
     fi
 
     scratch=$(make_temp_dir_physical dotfiles-package-sudo) || {

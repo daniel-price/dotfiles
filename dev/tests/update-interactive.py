@@ -133,6 +133,22 @@ exec "@GIT@" "$@"
     assert '-node = "1.0.0"' in out and '+node = "2.0.0"' in out, out
     assert git("-C", checkout, "rev-parse", "HEAD") == old
     assert git("-C", checkout, "rev-parse", "refs/remotes/origin/main") == new
+    # Quiet bootstrap keeps the exact changed lines but omits Git diff metadata.
+    state_dir = home / ".local/state"
+    log_dir = state_dir / "dotfiles/logs"
+    log_dir.mkdir(parents=True, mode=0o700)
+    update_log = log_dir / "bootstrap-test"
+    update_log.touch(mode=0o600)
+    status, out = run([script, "--apply"], (Confirm(), Deny()),
+                      {"DOTFILES_LOG_FILE": str(update_log), "DOTFILES_VERBOSE": "false",
+                       "XDG_STATE_HOME": str(state_dir), "DOTFILES_LOG_SCOPE": "bootstrap"})
+    assert status == 0, out
+    assert "Machine configuration changes:" in out, out
+    assert '-node = "1.0.0"' in out and '+node = "2.0.0"' in out, out
+    assert "diff --git" not in out and "@@" not in out, out
+    assert f"Full diff: {update_log}" in out, out
+    assert "diff --git" in update_log.read_text(), update_log.read_text()
+    assert git("-C", checkout, "rev-parse", "HEAD") == old
     status, out = run([script, "--apply", "--require-current"], (Confirm(), Confirm()),
                       {"DOTFILES_VERBOSE": "false"})
     assert status == 0 and "Fast-forwarded main by 1" in out, out

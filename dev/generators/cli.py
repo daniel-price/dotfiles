@@ -43,7 +43,8 @@ def help_text(root: Path, path: str) -> str:
                 stdin=subprocess.DEVNULL,
                 capture_output=True,
                 text=True,
-                timeout=5,
+                # Allow for cold process startup on loaded CI runners; still fail closed.
+                timeout=15,
                 check=False,
             )
         except subprocess.TimeoutExpired as exc:
