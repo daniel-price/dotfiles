@@ -306,6 +306,8 @@ esac
     assert ghostty_target.is_symlink() and ghostty_target.resolve() == (ROOT / "src/home/.config/ghostty/config").resolve()
     assert any(line.endswith("bootstrap packages apply --yes") for line in log.read_text().splitlines()), log.read_text()
     assert "Dotfiles: ok" in approved.stdout
+    for label in ("~/.zshrc", "~/.config/zellij/config.kdl", "~/.config/ghostty/config"):
+        assert f"✓ Applying {label}" in approved.stdout, approved.stdout
     assert "✗ Declined: Install these mise tools" not in approved.stdout
     assert "raw package preview" in approved.diagnostics
     assert "raw package output" in approved.diagnostics
@@ -341,6 +343,7 @@ esac
     repeated = run()
     assert repeated.returncode == 0, repeated.stdout
     assert "Dotfiles: ok" in repeated.stdout
+    assert "✓ Applying ~/" not in repeated.stdout, repeated.stdout
     assert sum("dot apply --yes" in line for line in log.read_text().splitlines()) == dot_before_repeat
     assert sum("bootstrap packages apply --yes" in line for line in log.read_text().splitlines()) == packages_before_repeat
     assert sum(line.endswith(f"install zoxide@{pins['zoxide']}") for line in log.read_text().splitlines()) == zoxide_before_repeat
