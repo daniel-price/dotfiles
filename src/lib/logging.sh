@@ -38,7 +38,7 @@ info() { log "$@"; }
 warn() {
     if [[ -n "${DOTFILES_LOG_FILE:-}" ]]; then
         printf '[warn] %s\n' "$*" >>"$DOTFILES_LOG_FILE" || :
-        status_line 33 2 "✗ $* (continuing)"
+        status_warning "$* (continuing)"
     else
         printf '[warn] %s\n' "$*" >&2
     fi
@@ -117,10 +117,27 @@ logging_spin() (
     return "$status"
 )
 
+# Show only the failed step's output, not earlier successful steps or private
+# operations. Bound both bytes and lines and strip terminal control sequences.
+logging_failure_tail() {
+    local offset=$1 end=$2 output
+    output=$(
+        head -c "$end" "$DOTFILES_LOG_FILE" |
+            tail -c "+$((offset + 1))" |
+            tail -c 16384 |
+            LC_ALL=C sed -E $'s|\033\\[[0-?]*[ -/]*[@-~]||g' |
+            LC_ALL=C tr -d '\000-\010\013-\037\177' |
+            tail -n 25
+    ) || return 0
+    if [[ -n "$output" ]]; then
+        printf '  Error output (last 25 lines):\n%s\n' "$output" >&2
+    fi
+}
+
 # Private steps do not log or echo subprocess output, even in verbose mode.
 # Never wrap a command that needs the terminal for input (sudo/chsh/prompts).
 run_step() {
-    local private=false terminal_input=false description status=0 line_end=$'\n'
+    local private=false terminal_input=false description status=0 line_end=$'\n' output_offset=0 output_end=0
     local -a pipeline_status
     case "${1:-}" in
     --sensitive)
@@ -148,6 +165,7 @@ run_step() {
         "$@" </dev/null >/dev/null 2>&1 || status=$?
     else
         printf '\n=== %s: %s ===\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$description" >>"$DOTFILES_LOG_FILE" || return 2
+        output_offset=$(wc -c <"$DOTFILES_LOG_FILE") || return 2
         if [[ "$terminal_input" == true ]]; then
             if [[ -t 1 && "${DOTFILES_VERBOSE:-false}" != true ]]; then
                 printf '… %s\n' "$description"
@@ -163,7 +181,7 @@ run_step() {
                 "$@" >>"$DOTFILES_LOG_FILE" 2>&1 || status=$?
             fi
         elif [[ "${DOTFILES_VERBOSE:-false}" == true ]]; then
-            printf '%s\n' "$description"
+            printf '… %s\n' "$description"
             if "$@" </dev/null 2>&1 | tee -a "$DOTFILES_LOG_FILE"; then
                 pipeline_status=("${PIPESTATUS[@]}")
             else
@@ -178,6 +196,7 @@ run_step() {
         else
             "$@" </dev/null >>"$DOTFILES_LOG_FILE" 2>&1 || status=$?
         fi
+        output_end=$(wc -c <"$DOTFILES_LOG_FILE") || output_end=$output_offset
         printf '[exit %s]\n' "$status" >>"$DOTFILES_LOG_FILE" || warn 'Could not finish writing the step log.'
     fi
     # Explicit CRLF also works when terminal ONLCR is disabled.
@@ -185,12 +204,15 @@ run_step() {
         line_end=$'\r\n'
     fi
     if ((status == 0)); then
-        status_line 32 1 "✓ $description" "$line_end"
+        status_success "$description" "$line_end"
     else
         if [[ "$private" == true || "${DOTFILES_BOOTSTRAP_SUMMARY:-false}" == true ]]; then
-            status_line 31 2 "✗ $description failed (exit $status)." "$line_end"
+            status_failure "$description failed (exit $status)." "$line_end"
         else
-            status_line 31 2 "✗ $description failed (exit $status). Log: $DOTFILES_LOG_FILE" "$line_end"
+            status_failure "$description failed (exit $status). Log: $DOTFILES_LOG_FILE" "$line_end"
+        fi
+        if [[ "$private" != true && "${DOTFILES_VERBOSE:-false}" != true ]]; then
+            logging_failure_tail "$output_offset" "$output_end"
         fi
     fi
     return "$status"

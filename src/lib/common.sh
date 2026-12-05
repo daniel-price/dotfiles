@@ -31,13 +31,20 @@ status_line() {
     fi
 }
 
+# User-facing message categories. Details beneath a review heading are not
+# statuses; callers may print indented lists, diffs and paths as needed.
+status_success() { status_line 32 1 "✓ $1" "${2:-$'\n'}"; }
+status_failure() { status_line 31 2 "✗ $1" "${2:-$'\n'}"; }
+status_warning() { status_line 33 2 "! $1"; }
+status_review() { status_line 36 1 "→ $1"; }
+
 report_error() {
     if [[ -n "${DOTFILES_LOG_FILE:-}" ]]; then
         printf '[error] %s\n' "$*" >>"$DOTFILES_LOG_FILE" || :
         if [[ "${DOTFILES_BOOTSTRAP_SUMMARY:-false}" == true ]]; then
-            status_line 31 2 "✗ $*"
+            status_failure "$*"
         else
-            status_line 31 2 "✗ $* (log: $DOTFILES_LOG_FILE)"
+            status_failure "$* (log: $DOTFILES_LOG_FILE)"
         fi
     else
         status_line 31 2 "[error] $*"
@@ -97,7 +104,7 @@ confirm() {
         return 0
     fi
     if [[ -n "${DOTFILES_LOG_FILE:-}" && "${DOTFILES_VERBOSE:-false}" != true ]]; then
-        status_line 33 2 "✗ Declined: ${1%\?}"
+        status_warning "Declined: ${1%\?}"
     fi
     return 1
 }

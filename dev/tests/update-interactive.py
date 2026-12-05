@@ -143,7 +143,7 @@ exec "@GIT@" "$@"
                       {"DOTFILES_LOG_FILE": str(update_log), "DOTFILES_VERBOSE": "false",
                        "XDG_STATE_HOME": str(state_dir), "DOTFILES_LOG_SCOPE": "bootstrap"})
     assert status == 0, out
-    assert "Machine configuration changes:" in out, out
+    assert "→ Machine configuration changes:" in out, out
     assert '-node = "1.0.0"' in out and '+node = "2.0.0"' in out, out
     assert "diff --git" not in out and "@@" not in out, out
     assert f"Full diff: {update_log}" in out, out
