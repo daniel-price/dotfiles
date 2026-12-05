@@ -1,0 +1,272 @@
+#!/usr/bin/env python3
+"""Preview and repair window-to-desktop-entry associations on Linux."""
+import argparse
+from dataclasses import dataclass
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+
+
+@dataclass(frozen=True)
+class Entry:
+    id: str
+    path: Path
+    text: str
+    fields: dict
+
+
+def main_fields(text):
+    fields = {}
+    active = False
+    for line in text.splitlines():
+        if line.startswith("[") and line.endswith("]"):
+            active = line == "[Desktop Entry]"
+        elif active and "=" in line and not line.startswith("#"):
+            key, value = line.split("=", 1)
+            fields[key] = value
+    return fields
+
+
+def entries(data_home, data_dirs):
+    result = {}
+    seen = set()
+    for root in (data_home, *data_dirs):
+        folder = root / "applications"
+        for path in sorted(folder.rglob("*.desktop")):
+            entry_id = str(path.relative_to(folder)).replace("/", "-")
+            if entry_id in seen:
+                continue
+            seen.add(entry_id)
+            try:
+                text = path.read_text(encoding="utf-8")
+            except (OSError, UnicodeError):
+                continue
+            fields = main_fields(text)
+            if (fields.get("Type") == "Application"
+                    and fields.get("Hidden", "").lower() != "true"
+                    and fields.get("Icon") and fields.get("Name")):
+                result[entry_id] = Entry(entry_id, path, text, fields)
+    return result
+
+
+def normalize(value):
+    return re.sub(r"[^a-z0-9]", "", value.casefold())
+
+
+def candidates(app_id, catalog):
+    # Existing exact matches take precedence. Do not rewrite already matched apps.
+    exact = [e for e in catalog.values()
+             if app_id.casefold() in (e.id.removesuffix(".desktop").casefold(),
+                                     e.fields.get("StartupWMClass", "").casefold())]
+    if exact:
+        return exact, True
+    key = normalize(app_id)
+    if not key:
+        return [], False
+    # Names and individual reverse-DNS components are conservative suggestions,
+    # not proof. All repairs still require confirmation.
+    # Java and other launchers may expose a fully qualified class name.
+    suffix = normalize(re.split(r"[.\-]", app_id)[-1])
+    matches = [e for e in catalog.values()
+               if normalize(e.fields["Name"]) in {key, suffix}
+               or key in {normalize(part) for part in e.id.removesuffix(".desktop").split(".")}]
+    return sorted(matches, key=lambda e: e.id), False
+
+
+def command(*args):
+    return subprocess.run(args, capture_output=True, text=True, timeout=5, check=True).stdout
+
+
+def discover():
+    # COSMIC's native toplevel protocol includes Wayland and XWayland app IDs.
+    if os.environ.get("WAYLAND_DISPLAY") and shutil.which("cos-cli"):
+        try:
+            data = json.loads(command("cos-cli", "info", "--json"))
+            apps = data["apps"]
+            if not isinstance(apps, list):
+                raise ValueError("unexpected cos-cli format")
+            return {app["app_id"] for app in apps if isinstance(app.get("app_id"), str)}
+        except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError):
+            print("COSMIC window discovery failed; trying X11/XWayland.", file=sys.stderr)
+    if not os.environ.get("DISPLAY") or not shutil.which("xprop"):
+        print("No X11 discovery available. Use --app-id or install cos-cli for COSMIC.",
+              file=sys.stderr)
+        return set()
+    if os.environ.get("WAYLAND_DISPLAY"):
+        print("Scanning XWayland only; install cos-cli or use --app-id for native Wayland.")
+    result = set()
+    try:
+        raw = command("xprop", "-root", "_NET_CLIENT_LIST")
+        ids = re.findall(r"0x[0-9a-fA-F]+", raw)
+        for window in ids:
+            try:
+                prop = command("xprop", "-id", window, "WM_CLASS")
+                match = re.search(r'=\s*"[^"]*",\s*"([^"]+)"', prop)
+                if match:
+                    result.add(match.group(1))
+            except (OSError, subprocess.SubprocessError):
+                continue  # window may have closed
+        if not ids and shutil.which("xwininfo"):
+            # Some XWayland compositors do not publish the EWMH client list.
+            tree = command("xwininfo", "-root", "-tree")
+            result.update(re.findall(r'\("[^"]*"\s+"([^"]+)"\)', tree))
+    except (OSError, subprocess.SubprocessError) as error:
+        print(f"Window discovery failed: {error}", file=sys.stderr)
+    return result
+
+
+def valid_id(value):
+    # No control characters or desktop-entry escape sequences in a written value.
+    return bool(value and not any(c in value for c in "\r\n\t\\")
+                and all(c.isprintable() for c in value))
+
+
+def corrected(text, app_id):
+    if not valid_id(app_id):
+        raise ValueError("invalid application identifier")
+    lines = text.splitlines(keepends=True)
+    active = False
+    found = False
+    for i, line in enumerate(lines):
+        if line.strip() == "[Desktop Entry]":
+            if found:
+                raise ValueError("duplicate Desktop Entry group")
+            found = active = True
+            continue
+        if active and line.startswith("["):
+            lines.insert(i, f"StartupWMClass={app_id}\n")
+            return "".join(lines)
+        if active and line.startswith("StartupWMClass="):
+            lines[i] = f"StartupWMClass={app_id}\n"
+            return "".join(lines)
+    if not found:
+        raise ValueError("missing Desktop Entry group")
+    return text.rstrip("\n") + f"\nStartupWMClass={app_id}\n"
+
+
+def write_override(entry, app_id, data_home):
+    folder = data_home / "applications"
+    if folder.is_symlink():
+        raise ValueError("refusing symlinked applications directory")
+    folder.mkdir(parents=True, exist_ok=True)
+    dest = folder / entry.id
+    if dest.is_symlink():
+        raise ValueError("refusing symlinked local desktop entry")
+    if entry.path.read_text(encoding="utf-8") != entry.text:
+        raise ValueError("source changed since preview; rerun the command")
+    exists = dest.exists()
+    if exists and (dest != entry.path or not dest.is_file()
+                   or dest.read_text(encoding="utf-8") != entry.text):
+        raise ValueError("local entry changed since preview; rerun the command")
+    content = corrected(entry.text, app_id)
+    # Preserve any existing user-owned entry before replacing it.
+    if exists:
+        backup = dest.with_name(f"{dest.name}.backup-{time.time_ns()}")
+        with backup.open("x", encoding="utf-8") as stream:
+            stream.write(entry.text)
+        print(f"Backup: {backup}")
+    with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=folder,
+                                     prefix=".app-icon-", delete=False) as stream:
+        temp = Path(stream.name)
+        stream.write(content)
+    try:
+        temp.chmod(0o644)
+        if exists:
+            if dest.is_symlink() or dest.read_text(encoding="utf-8") != entry.text:
+                raise ValueError("local entry changed since preview; rerun the command")
+            os.replace(temp, dest)
+        else:
+            # Atomic no-clobber installation (including a newly appeared symlink).
+            os.link(temp, dest)
+    finally:
+        temp.unlink(missing_ok=True)
+    print(f"Written: {dest}")
+
+
+def main():
+    parser = argparse.ArgumentParser(prog=",fix-app-icons",
+                                     description=__doc__)
+    parser.add_argument("--apply", action="store_true", help="approve each proposed repair")
+    parser.add_argument("--app-id", help="inspect a specific observed window identifier")
+    parser.add_argument("--desktop-id", help="select an installed desktop entry explicitly")
+    args = parser.parse_args()
+    if args.desktop_id and not args.app_id:
+        parser.error("--desktop-id requires --app-id")
+    if args.apply and not sys.stdin.isatty():
+        parser.error("--apply requires interactive confirmation")
+    if not sys.platform.startswith("linux"):
+        parser.error("this command supports Linux desktop sessions")
+    home = Path.home()
+    data_home = Path(os.environ.get("XDG_DATA_HOME") or home / ".local/share")
+    if not data_home.is_absolute():
+        parser.error("XDG_DATA_HOME must be absolute")
+    roots = [Path(p) for p in (os.environ.get("XDG_DATA_DIRS") or
+                               "/usr/local/share:/usr/share").split(":") if p.startswith("/")]
+    # Flatpak exports are commonly in XDG_DATA_DIRS; include them as fallback.
+    roots.extend((data_home / "flatpak/exports/share", Path("/var/lib/flatpak/exports/share")))
+    catalog = entries(data_home, roots)
+    if args.desktop_id and args.desktop_id not in catalog:
+        parser.error("desktop entry not found; use its full .desktop filename")
+    ids = {args.app_id} if args.app_id else discover()
+    if not ids:
+        print("No window identifiers found.")
+        return 0
+    used = set()
+    failed = False
+    for app_id in sorted(ids):
+        if not valid_id(app_id):
+            continue
+        matches, matched = candidates(app_id, catalog)
+        if args.desktop_id:
+            matches = [catalog[args.desktop_id]]
+            matched = (app_id.casefold() in (
+                matches[0].id.removesuffix(".desktop").casefold(),
+                matches[0].fields.get("StartupWMClass", "").casefold()))
+        if matched:
+            continue
+        if not matches:
+            print(f"{app_id}: no matching desktop entry; use --app-id and --desktop-id.")
+            continue
+        if len(matches) > 1:
+            print(f"{app_id}: ambiguous desktop entries:")
+            for index, entry in enumerate(matches, 1):
+                print(f"  {index}. {entry.id} ({entry.fields['Name']})")
+            if not args.apply:
+                continue
+            selection = input("Select a number or press Enter to skip: ").strip()
+            if not selection.isdigit() or not 1 <= int(selection) <= len(matches):
+                continue
+            matches = [matches[int(selection) - 1]]
+        entry = matches[0]
+        if entry.id in used:
+            print(f"{app_id}: desktop entry already selected for another window; skipped.")
+            continue
+        print(f"{app_id}: {entry.id}")
+        print(f"  StartupWMClass: {entry.fields.get('StartupWMClass', '(unset)')} -> {app_id}")
+        print(f"  Local override: {data_home / 'applications' / entry.id}")
+        if not args.apply or input("Apply this repair? [y/N] ").strip().lower() not in ("y", "yes"):
+            continue
+        try:
+            write_override(entry, app_id, data_home)
+            used.add(entry.id)
+        except (OSError, ValueError) as error:
+            print(f"Repair failed: {error}", file=sys.stderr)
+            failed = True
+    if not args.apply:
+        print("Preview only. Run with --apply to approve repairs.")
+    elif used:
+        print("Restart affected applications; sign out and back in if COSMIC caches old entries.")
+    return int(failed)
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main())
+    except (EOFError, KeyboardInterrupt):
+        sys.exit(130)
