@@ -331,9 +331,9 @@ SH
     [[ "$output" == *$'\033[1A'* ]]
     if [[ "$decision" == y ]]; then
       [[ "$output" == *'✓ Installed example'* ]]
-      [[ "$output" != *'✗ Declined:'* ]]
+      [[ "$output" != *'! Declined:'* ]]
     else
-      [[ "$output" == *'✗ Declined: Install an example component with a long description'* ]]
+      [[ "$output" == *'! Declined: Install an example component with a long description'* ]]
       [[ "$output" != *'✓ Installed example'* ]]
     fi
   done
@@ -420,4 +420,24 @@ SH
   [ "$status" -eq 4 ]
   [ "$(grep -c unique-diagnostic <<<"$output")" -eq 1 ]
   [[ "$output" != *"Error output (last 25 lines):"* ]]
+}
+
+
+@test "review headings and nonfatal warnings have distinct status markers" {
+  run env XDG_STATE_HOME="$STATE" bash -c '
+    set -euo pipefail
+    source "$1"
+    logging_init
+    status_review "Proposed changes:"
+    printf "  example change\n"
+    warn "Optional component unavailable"
+    status_success "Completed"
+    status_failure "Failed"
+  ' _ "$LOGGING"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"→ Proposed changes:"* ]]
+  [[ "$output" == *"  example change"* ]]
+  [[ "$output" == *"! Optional component unavailable (continuing)"* ]]
+  [[ "$output" == *"✓ Completed"* ]]
+  [[ "$output" == *"✗ Failed"* ]]
 }
