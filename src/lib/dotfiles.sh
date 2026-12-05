@@ -7,11 +7,20 @@ source "$(dirname "${BASH_SOURCE[0]}")/config-backup.sh"
 apply_reviewed_dotfiles() {
     local mise=$1 status_json rows state mode target backup timestamp suffix backup_run='' entry
     local failed=0 missing_count=0 conflict_count=0
-    local -a missing=() conflicts=() apply_step=(run_concise)
-    if declare -F run_provision_step >/dev/null 2>&1 && [[ -n "${DOTFILES_LOG_FILE:-}" ]]; then
-        apply_step=(run_provision_step 'Applying mise-managed dotfile')
+    local -a missing=() conflicts=()
+
+    apply_dotfile_target() {
+        local path=$1 label=$1
+        if [[ "$path" == "$HOME/"* ]]; then
+            label="~/${path#"$HOME/"}"
+        fi
         # These are reviewed Base symlinks, not decrypted secret files.
-    fi
+        if declare -F run_provision_step >/dev/null 2>&1 && [[ -n "${DOTFILES_LOG_FILE:-}" ]]; then
+            run_provision_step "Applying $label" "$mise" -C / dot apply --yes "$path"
+        else
+            run_concise "$mise" -C / dot apply --yes "$path"
+        fi
+    }
 
     # Mise is the source of truth for declarations and pending changes.
     status_json=$("$mise" -C / dot status --json 2>>"${DOTFILES_LOG_FILE:-/dev/stderr}") || {
@@ -89,7 +98,7 @@ apply_reviewed_dotfiles() {
                     failed=1
                     continue
                 fi
-                if ! "${apply_step[@]}" "$mise" -C / dot apply --yes "$target" ||
+                if ! apply_dotfile_target "$target" ||
                     ! config_backup_applied "$entry" "$target"; then
                     report_error "Dotfile apply or recovery recording failed: $target"
                     failed=1
@@ -128,7 +137,7 @@ apply_reviewed_dotfiles() {
                 continue
             fi
             log "Backed up $target to $backup"
-            if ! "${apply_step[@]}" "$mise" -C / dot apply --yes "$target"; then
+            if ! apply_dotfile_target "$target"; then
                 report_error "Dotfile apply failed: $target"
                 failed=1
                 if [[ ! -e "$target" && ! -L "$target" ]]; then
