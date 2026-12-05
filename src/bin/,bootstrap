@@ -280,15 +280,14 @@ main() {
     fi
 
     # Normal provisioning starts here; no shell restart is needed.
-    # Package provisioning is a single reviewed mise operation. On Pop!_OS
-    # it includes Ghostty's unofficial mkasberg PPA, so always show the preview
-    # and require approval before changing packages or APT sources.
+    # Package provisioning is a single reviewed mise operation. Always show
+    # the preview and require approval before changing packages or sources.
     if "$mise" -C / bootstrap packages status --missing >/dev/null 2>&1; then
         info 'Reviewed OS packages are already installed.'
     else
         preview_step "$mise" -C / bootstrap packages apply --dry-run ||
             die 'Could not preview OS package installation.'
-        if confirm "Install missing OS packages (Zsh, wl-clipboard on Linux, and Ghostty; on Linux, Ghostty uses the unofficial mkasberg PPA for future updates; full plan in $DOTFILES_LOG_FILE)?"; then
+        if confirm "Install missing OS packages and configure required package sources (full plan in $DOTFILES_LOG_FILE)?"; then
             install_reviewed_packages "$platform" "$mise" || return $?
             if ! command -v zsh >/dev/null 2>&1 || ! zsh --version >/dev/null 2>&1; then
                 die 'OS package installation finished but zsh is still unavailable.'

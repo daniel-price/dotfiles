@@ -9,6 +9,10 @@ git clone https://github.com/daniel-price/dotfiles.git ~/.dotfiles
 bash ~/.dotfiles/src/bin/,bootstrap --no-update
 ```
 
+See the [generated tool and package inventory](../guides/tools.md#platform-packages)
+for the applications provisioned by bootstrap. Required package managers and
+sources must be available before installing the reviewed packages.
+
 ## Update
 
 ```sh

@@ -17,6 +17,8 @@ ghostty = { ppa = "mkasberg/ghostty-ubuntu" }
 "brew:zsh" = { os = "macos" }
 "apt:ghostty" = { os = "linux" }
 "brew-cask:ghostty" = { os = "macos" }
+"flatpak-user:com.bitwarden.desktop" = { os = "linux" }
+"brew-cask:bitwarden" = { os = "macos" }
 
 [dotfiles]
 "~/.config/dotfiles/search.ignore" = { source = "home/.config/dotfiles/search.ignore", mode = "symlink" }
