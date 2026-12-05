@@ -12,7 +12,7 @@ apply_reviewed_dotfiles() {
     apply_dotfile_target() {
         local path=$1 label=$1
         if [[ "$path" == "$HOME/"* ]]; then
-            label="~/${path#"$HOME/"}"
+            label='~/'"${path#"$HOME/"}"
         fi
         # These are reviewed Base symlinks, not decrypted secret files.
         if declare -F run_provision_step >/dev/null 2>&1 && [[ -n "${DOTFILES_LOG_FILE:-}" ]]; then
