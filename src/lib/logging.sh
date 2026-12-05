@@ -38,7 +38,7 @@ info() { log "$@"; }
 warn() {
     if [[ -n "${DOTFILES_LOG_FILE:-}" ]]; then
         printf '[warn] %s\n' "$*" >>"$DOTFILES_LOG_FILE" || :
-        status_line 33 2 "✗ $* (continuing)"
+        status_warning "$* (continuing)"
     else
         printf '[warn] %s\n' "$*" >&2
     fi
@@ -181,7 +181,7 @@ run_step() {
                 "$@" >>"$DOTFILES_LOG_FILE" 2>&1 || status=$?
             fi
         elif [[ "${DOTFILES_VERBOSE:-false}" == true ]]; then
-            printf '%s\n' "$description"
+            printf '… %s\n' "$description"
             if "$@" </dev/null 2>&1 | tee -a "$DOTFILES_LOG_FILE"; then
                 pipeline_status=("${PIPESTATUS[@]}")
             else
@@ -204,12 +204,12 @@ run_step() {
         line_end=$'\r\n'
     fi
     if ((status == 0)); then
-        status_line 32 1 "✓ $description" "$line_end"
+        status_success "$description" "$line_end"
     else
         if [[ "$private" == true || "${DOTFILES_BOOTSTRAP_SUMMARY:-false}" == true ]]; then
-            status_line 31 2 "✗ $description failed (exit $status)." "$line_end"
+            status_failure "$description failed (exit $status)." "$line_end"
         else
-            status_line 31 2 "✗ $description failed (exit $status). Log: $DOTFILES_LOG_FILE" "$line_end"
+            status_failure "$description failed (exit $status). Log: $DOTFILES_LOG_FILE" "$line_end"
         fi
         if [[ "$private" != true && "${DOTFILES_VERBOSE:-false}" != true ]]; then
             logging_failure_tail "$output_offset" "$output_end"
