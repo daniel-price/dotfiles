@@ -265,9 +265,8 @@ esac
             assert not any(line.startswith("✗ Bootstrap failed") for line in lines), result.stdout
         for line in lines:
             if line.strip():
-                assert (line.startswith(("✓ ", "✗ ", "… "))
+                assert (line.startswith(("✓ ", "✗ ", "! ", "→ ", "… "))
                         or (line.startswith("? ") and line.rstrip().endswith("[y/N]"))
-                        or line == "Missing mise tools:"
                         or line in {f"  {name}@{version}" for name, version in pins.items()}), result.stdout
         return result
 
@@ -276,8 +275,9 @@ esac
     # One batch approval covers every missing tool. Declines are safe.
     declined = run(Deny(), Deny(), Deny())
     assert declined.returncode != 0, declined.stdout
-    assert "✗ Declined: Install missing OS packages" in declined.stdout
-    assert "✗ Declined: Install these mise tools" in declined.stdout
+    assert "! Declined: Install missing OS packages" in declined.stdout
+    assert "! Declined: Install these mise tools" in declined.stdout
+    assert "→ Missing mise tools:" in declined.stdout
     assert declined.stdout.count("? Install these mise tools?") == 1
     assert all(f"  {name}@{version}" in declined.stdout for name, version in pins.items())
     assert not list(state.iterdir()), declined.stdout
@@ -308,7 +308,7 @@ esac
     assert "Dotfiles: ok" in approved.stdout
     for label in ("~/.zshrc", "~/.config/zellij/config.kdl", "~/.config/ghostty/config"):
         assert f"✓ Applying {label}" in approved.stdout, approved.stdout
-    assert "✗ Declined: Install these mise tools" not in approved.stdout
+    assert "! Declined: Install these mise tools" not in approved.stdout
     assert "raw package preview" in approved.diagnostics
     assert "raw package output" in approved.diagnostics
     assert "raw package diagnostic" in approved.diagnostics
