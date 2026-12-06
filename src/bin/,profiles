@@ -7,6 +7,10 @@ ROOT=$(git -C "$(dirname "${BASH_SOURCE[0]}")" rev-parse --show-toplevel)
 source "$ROOT/src/lib/common.sh"
 # shellcheck source=src/lib/logging.sh
 source "$ROOT/src/lib/logging.sh"
+# shellcheck source=src/lib/os.sh
+source "$ROOT/src/lib/os.sh"
+# shellcheck source=src/lib/mise.sh
+source "$ROOT/src/lib/mise.sh"
 
 # Keep the machine-local selection in its documented simple format.
 edit_environment() {
@@ -188,7 +192,23 @@ capture_profile_preview() {
 
 # Update the caller's changed/pending flags only for actual or declined work.
 reconcile_profile_artifacts() {
-    local preview
+    local preview platform status=0
+    capture_profile_preview mise -C / bootstrap packages status --missing >/dev/null || status=$?
+    if ((status == 0)); then
+        status_line 32 1 '✓ All OS packages are installed'
+    elif ((status == 1)); then
+        preview=$(capture_profile_preview mise -C / bootstrap packages apply --dry-run) || die 'OS package preview failed.'
+        printf '→ Missing profile OS packages (full plan: %s)\n' "$DOTFILES_LOG_FILE"
+        if confirm 'Install previewed OS packages and configure required package sources?'; then
+            platform=$(detect_os) || die 'Unsupported OS package platform.'
+            install_reviewed_packages "$platform" mise || die 'OS package installation failed.'
+            changed=true
+        else
+            pending=true
+        fi
+    else
+        die 'OS package status failed.'
+    fi
     preview=$(capture_profile_preview mise -C / install --dry-run) || die 'Tool preview failed.'
     if [[ "$preview" == 'mise all tools are installed' ]]; then
         status_line 32 1 '✓ All tools are installed'
