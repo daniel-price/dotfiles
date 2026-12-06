@@ -9,6 +9,8 @@ ROOT = Path(__file__).resolve().parents[2]
 
 # Deliberate allowlist. Each entry must exit before doing setup, I/O or networking.
 COMMANDS = (
+    ("Copy file contents", "src/bin/,copy-from-path"),
+    ("Terminate a port listener", "src/bin/,kill-port"),
     ("Update and bootstrap", "src/bin/,bootstrap"),
     ("Update checkout", "src/lib/setup/update.sh"),
     ("Cleanup", "src/lib/setup/cleanup.sh"),

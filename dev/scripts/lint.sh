@@ -9,7 +9,7 @@ source "$ROOT/dev/lib/shell-files.sh"
 main() {
     usage() {
         printf '%s\n' 'Usage: bash dev/scripts/lint.sh [-- FILE ...]' \
-            'Without FILE arguments, lint all tracked *.sh files.' \
+            'Check comma-command names; without FILE arguments, lint all tracked *.sh files.' \
             'Linting never rewrites or stages files.'
     }
 
@@ -24,6 +24,20 @@ main() {
         exit 2
         ;;
     esac
+
+    local path name invalid=0
+    while IFS= read -r -d '' path; do
+        case "$path" in
+        src/bin/,* | src/modules/*/bin/,*)
+            name=${path##*/}
+            if [[ ! $name =~ ^,[a-z0-9]+(-[a-z0-9]+)*$ ]]; then
+                printf 'Invalid command name (use kebab-case): %s\n' "$path" >&2
+                invalid=1
+            fi
+            ;;
+        esac
+    done < <(git -C "$ROOT" ls-files -z)
+    [[ $invalid -eq 0 ]] || return 1
 
     select_shell_files "$@"
     if [[ ${#files[@]} -eq 0 ]]; then

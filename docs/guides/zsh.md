@@ -5,10 +5,12 @@ The [Zsh configuration](../../.config/zsh/zshrc) activates mise, loads reviewed 
 ## Clipboard
 
 ```sh
-,copyFile "path/to/file.txt"
+,copy-from-path "path/to/file.txt"
+,copy-from-path
+,copy-from-path --last
 ```
 
-Copies the file contents (not the filename) using the same system clipboard as `,copy`. For streamed output, use `command | ,copy` or `command | tc` to also display it.
+Copies file contents (not the filename) using the same system clipboard as `,copy`. With no argument, scan the last 200 lines of the current Zellij pane, automatically copy a single readable path or select among multiple paths (newest first). `--last` skips the selector. Detection supports absolute paths, `~/` and relative paths containing `/`, including quoted or escaped spaces. Relative paths use the current directory; use an explicit file path outside Zellij or for ambiguous output. The former `,copyFile` and `,killPort` commands are now `,copy-from-path` and `,kill-port`. For streamed output, use `command | ,copy` or `command | tc` to also display it.
 
 ## Zoxide bookmarks
 

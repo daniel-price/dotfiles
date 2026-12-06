@@ -1,0 +1,84 @@
+#!/usr/bin/env bash
+# @describe Copy a file's contents from an explicit path or recent Zellij scrollback.
+# @flag --last Use the newest detected path without prompting
+# @arg file Optional file to copy
+set -euo pipefail
+
+ROOT=$(git -C "$(dirname "${BASH_SOURCE[0]}")" rev-parse --show-toplevel)
+# shellcheck source=src/lib/zellij_dump_screen
+source "$ROOT/src/lib/zellij_dump_screen"
+
+main() {
+    local file candidates last=false
+    case "${1:-}" in
+    -h | --help)
+        if [[ $# -eq 1 ]]; then
+            printf '%s\n' 'Usage: ,copy-from-path [FILE | --last]' \
+                'Copy file contents to the system clipboard.' \
+                'Without FILE, find readable files in recent Zellij scrollback; choose if multiple.' \
+                '--last selects the most recently printed readable path.'
+            return 0
+        fi
+        ;;
+    --last)
+        last=true
+        shift
+        if [[ $# -ne 0 ]]; then
+            printf ',copy-from-path: --last takes no file argument.\n' >&2
+            return 2
+        fi
+        ;;
+    --) shift ;;
+    esac
+
+    if [[ $# -gt 1 || ( $# -eq 1 && $last == true ) ]]; then
+        printf 'Usage: ,copy-from-path [FILE | --last]\n' >&2
+        return 2
+    fi
+
+    if [[ $# -eq 1 ]]; then
+        file=$1
+    else
+        if ! command -v python3 >/dev/null 2>&1; then
+            printf ',copy-from-path: python3 is required for path detection.\n' >&2
+            return 1
+        fi
+        if ! candidates=$(zellij_dump_screen | tail -n 200 | python3 "$ROOT/src/lib/find-scrollback-paths.py"); then
+            printf ',copy-from-path: could not read Zellij scrollback; supply FILE explicitly.\n' >&2
+            return 1
+        fi
+        if [[ -z $candidates ]]; then
+            printf ',copy-from-path: no readable file paths found in the last 200 scrollback lines.\n' >&2
+            return 1
+        fi
+        if [[ $last == true || $candidates != *$'\n'* ]]; then
+            file=${candidates%%$'\n'*}
+        else
+            if ! command -v gum >/dev/null 2>&1; then
+                printf ',copy-from-path: gum is required to choose paths; use --last or supply FILE.\n' >&2
+                return 1
+            fi
+            local status=0
+            file=$(printf '%s\n' "$candidates" | gum choose --header 'Copy contents of which file?') || status=$?
+            case "$status" in
+            0) ;;
+            1 | 130) return 0 ;;
+            *) return "$status" ;;
+            esac
+            [[ -n $file ]] || return 0
+            # Do not accept a selection outside the discovered candidates.
+            if ! grep -Fxq -- "$file" <<< "$candidates"; then
+                printf ',copy-from-path: invalid path selection.\n' >&2
+                return 1
+            fi
+        fi
+    fi
+
+    if [[ ! -f "$file" || ! -r "$file" ]]; then
+        printf ',copy-from-path: not a readable regular file: %s\n' "$file" >&2
+        return 1
+    fi
+    exec "$ROOT/src/bin/,copy" < "$file"
+}
+
+main "$@"
