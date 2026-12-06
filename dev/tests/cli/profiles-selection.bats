@@ -178,6 +178,7 @@ JSON
     local changed=false pending=false
     mise() {
         case "$*" in
+        '-C / bootstrap packages status --missing') return 0 ;;
         '-C / install --dry-run') printf 'mise all tools are installed\n' >&2 ;;
         '-C / dot apply --dry-run') printf 'mise files: all files are applied\n' >&2 ;;
         *) return 1 ;;
@@ -196,12 +197,43 @@ JSON
     DOTFILES_LOG_FILE="$BATS_TEST_TMPDIR/log"
     DOTFILES_VERBOSE=false
     local changed=false pending=false
-    mise() { printf 'planned change\n'; }
+    mise() {
+        case "$*" in
+        '-C / bootstrap packages status --missing') return 1 ;;
+        *) printf 'planned change\n' ;;
+        esac
+    }
     confirm() { printf '%s\n' "$1" >>"$BATS_TEST_TMPDIR/prompts"; return 1; }
     run_step() { touch "$BATS_TEST_TMPDIR/applied"; return 1; }
     reconcile_profile_artifacts
     [ "$changed" = false ]
     [ "$pending" = true ]
-    [ "$(wc -l <"$BATS_TEST_TMPDIR/prompts" | tr -d ' ')" = 2 ]
+    [ "$(wc -l <"$BATS_TEST_TMPDIR/prompts" | tr -d ' ')" = 3 ]
     [ ! -e "$BATS_TEST_TMPDIR/applied" ]
+}
+
+@test "approved missing profile packages use shared reviewed installer" {
+    DOTFILES_LOG_FILE="$BATS_TEST_TMPDIR/log"
+    DOTFILES_VERBOSE=false
+    local changed=false pending=false
+    mise() {
+        case "$*" in
+        '-C / bootstrap packages status --missing') return 1 ;;
+        '-C / bootstrap packages apply --dry-run') printf 'package plan\n' ;;
+        '-C / install --dry-run') printf 'mise all tools are installed\n' ;;
+        '-C / dot apply --dry-run') printf 'mise files: all files are applied\n' ;;
+        *) return 9 ;;
+        esac
+    }
+    confirm() { [[ "$1" == 'Install previewed OS packages and configure required package sources?' ]]; }
+    detect_os() { printf 'debian\n'; }
+    install_reviewed_packages() {
+        [ "$*" = 'debian mise' ] || return 1
+        touch "$BATS_TEST_TMPDIR/applied"
+    }
+    reconcile_profile_artifacts
+    [ "$changed" = true ]
+    [ "$pending" = false ]
+    [ -e "$BATS_TEST_TMPDIR/applied" ]
+    grep -q 'package plan' "$DOTFILES_LOG_FILE"
 }
