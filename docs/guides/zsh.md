@@ -2,6 +2,14 @@
 
 The [Zsh configuration](../../.config/zsh/zshrc) activates mise, loads reviewed aliases and configures zoxide. Optional software is selected through [mise machine modules](mise-modules.md), without a custom Zsh profile loader.
 
+## Clipboard
+
+```sh
+,copyFile "path/to/file.txt"
+```
+
+Copies the file contents (not the filename) using the same system clipboard as `,copy`. For streamed output, use `command | ,copy` or `command | tc` to also display it.
+
 ## Zoxide bookmarks
 
 Use `z nvim-plugins` and `z mason-plugins` to jump to Neovim directories. Other `z` queries still use zoxide. Tab completion works independently of autosuggestions.
