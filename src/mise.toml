@@ -14,6 +14,7 @@ ghostty = { ppa = "mkasberg/ghostty-ubuntu" }
 "apt:zsh" = { os = "linux" }
 "apt:lsof" = { os = "linux" }
 "apt:wl-clipboard" = { os = "linux" }
+"apt:libnotify-bin" = { os = "linux" }
 "brew:zsh" = { os = "macos" }
 "apt:ghostty" = { os = "linux" }
 "brew-cask:ghostty" = { os = "macos" }
