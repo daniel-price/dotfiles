@@ -10,7 +10,7 @@ from pathlib import Path
 import re
 import sys
 
-TOKENS = re.compile(r'''"([^"]+)"|'([^']+)'|((?:\ |[^s"'<>|])+)''')
+TOKENS = re.compile(r'''"([^"]+)"|'([^']+)'|((?:\\ |[^\s"'<>|])+)''')
 
 
 def find_paths(lines):
