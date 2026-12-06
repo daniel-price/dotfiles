@@ -43,6 +43,8 @@ provisioning, not a Pop!_OS desktop, macOS, or nested Podman.
 
 ## Conventions
 
+- Public comma commands use lowercase kebab-case (e.g. `,kill-port`); enforced by `mise -C dev run check` and CI.
+
 - Bats for standalone CLI tests; Python for PTY integration tests.
 - Argc annotations for supported CLI arguments and completions.
 - Generate references from configuration and CLI metadata.

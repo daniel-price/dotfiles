@@ -36,6 +36,7 @@ and are **not** evidence that a feature already exists.
   Git hooks. Actions may handle runtime setup, caches, artifacts and deployment.
 - **Tests:** verify meaningful behaviour and real regression risks. Avoid
   redundant assertions or checks tied only to historical implementation details.
+- **Command names:** public comma-prefixed commands in Base and module `bin/` directories must use lowercase kebab-case (`,copy-from-path`). The lint script enforces this; do not introduce camelCase aliases.
 - **Bash entrypoints:** start executable Bash scripts with `#!/usr/bin/env bash`,
   `set -euo pipefail`, and the same script-based Git checkout root discovery:
   `ROOT=$(git -C "$(dirname "${BASH_SOURCE[0]}")" rev-parse --show-toplevel)`.
