@@ -14,7 +14,8 @@ ROOT = Path(__file__).resolve().parents[2]
 SCRIPT = ROOT / "src/modules" / "opencode" / "bin" / ",opencode"
 
 with tempfile.TemporaryDirectory(prefix="dotfiles-agent-sandbox-") as scratch:
-    base = Path(scratch)
+    # macOS temporary paths may use /var, while Git returns /private/var.
+    base = Path(scratch).resolve()
     # Copy the repository's source files so tests can modify
     # container build inputs without affecting the original checkout.
     checkout = base / "dotfiles"
@@ -356,8 +357,8 @@ esac
     assert "AGENT_MOCK_LAUNCHED" in approved_runtime.stdout
     assert podman.exists()
     scoped = str(ROOT / "src/modules/podman/mise.toml")
-    assert f"{scoped}|-C / bootstrap --only packages --dry-run" in operations()
-    assert f"{scoped}|-C / bootstrap --only packages" in operations()
+    assert f"{scoped}|-C / bootstrap --only packages --dry-run" in operations(), operations()
+    assert f"{scoped}|-C / bootstrap --only packages" in operations(), operations()
     assert any(line.startswith("run ") for line in operations())
 
     print("PASS: OpenCode rootless scope, dry-run, consent, explicit credentials and repeatability")
