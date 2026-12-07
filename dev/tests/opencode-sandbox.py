@@ -170,6 +170,8 @@ case "$1" in -u) echo 1000 ;; -g) echo 1000 ;; *) /usr/bin/id "$@" ;; esac
     calls = operations()
     assert sum(line.startswith("pull ") for line in calls) == 1, calls
     assert sum(line.startswith("build ") for line in calls) == 1, calls
+    assert any("--build-arg MISE_IMAGE=ghcr.io/jdx/mise:" in line
+               and "--build-arg OPENCODE_VERSION=2.3.0" in line for line in calls), calls
     launch = next(line for line in calls if line.startswith("run "))
     for required in ("--userns=keep-id", "--cap-drop=ALL", "--security-opt=no-new-privileges",
                      "--read-only", "--rm", "--pull=never", "--pids-limit=256",
@@ -178,10 +180,19 @@ case "$1" in -u) echo 1000 ;; -g) echo 1000 ;; *) /usr/bin/id "$@" ;; esac
         assert required in launch, (required, launch)
     state_mount = next(part for part in launch.split() if part.endswith(":/opencode-data:rw,U,nocopy"))
     assert state_mount.startswith("dotfiles-opencode-data-") and "--env XDG_DATA_HOME=/opencode-data" in launch
-    assert launch.count("--volume ") == 2
+    dev_mount = next(part for part in launch.split() if part.endswith(":/opencode-dev:rw,U,nocopy"))
+    assert dev_mount.startswith("dotfiles-opencode-dev-")
+    assert "--env MISE_TRUSTED_CONFIG_PATHS=/workspace" in launch
+    assert "--env XDG_CACHE_HOME=/opencode-dev/cache" in launch
+    assert launch.count("--volume ") == 3
     for forbidden in (str(home), str(sibling), ".ssh", "docker.sock", "synth-token-not-real"):
         assert forbidden not in launch, (forbidden, launch)
     assert not any("synth-token-not-real" in line for line in calls), calls
+
+    log.write_text("")
+    declined_trust = run(answers=(Deny(),))
+    assert declined_trust.returncode == 0 and "Declined agent launch" in declined_trust.stdout
+    assert not any(line.startswith("run ") for line in operations()), operations()
 
     log.write_text("")
     repeated = run(answers=(Confirm(),))
@@ -196,7 +207,7 @@ case "$1" in -u) echo 1000 ;; -g) echo 1000 ;; *) /usr/bin/id "$@" ;; esac
         resumed = run(flags, answers=(Confirm(),))
         assert resumed.returncode == 0, resumed.stdout
         launch = next(line for line in operations() if line.startswith("run "))
-        assert state_mount in launch and launch.endswith(expected), launch
+        assert state_mount in launch and dev_mount in launch and launch.endswith(expected), launch
         assert not any(line.startswith(("pull ", "build ")) for line in operations())
 
     # A second checkout has no access to the first checkout's state.
@@ -207,7 +218,7 @@ case "$1" in -u) echo 1000 ;; -g) echo 1000 ;; *) /usr/bin/id "$@" ;; esac
     other = run(["--project", str(sibling)], answers=(Confirm(),))
     assert other.returncode == 0, other.stdout
     launch = next(line for line in operations() if line.startswith("run "))
-    assert state_mount not in launch
+    assert state_mount not in launch and dev_mount not in launch
 
     # Profiles extend the shared image without changing the runtime mount policy.
     profile = base / "personal"
@@ -235,7 +246,8 @@ case "$1" in -u) echo 1000 ;; -g) echo 1000 ;; *) /usr/bin/id "$@" ;; esac
     launch = next(line for line in calls if line.startswith("run "))
     assert "localhost/dotfiles-opencode-personal:" in launch, launch
     assert state_mount not in launch
-    assert launch.count("--volume ") == 2 and f"--volume {project.resolve()}:/workspace:rw" in launch
+    assert dev_mount not in launch
+    assert launch.count("--volume ") == 3 and f"--volume {project.resolve()}:/workspace:rw" in launch
     assert str(profile) not in launch
 
     log.write_text("")

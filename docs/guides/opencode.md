@@ -8,7 +8,47 @@ cd /path/to/personal-git-repo
 ,opencode
 ```
 
-The launcher offers to install [Podman](podman.md) if missing. The shared image includes Bash, Git, jq and ripgrep. OpenCode automatic updates are disabled; the launcher selects the reviewed version.
+The launcher offers to install [Podman](podman.md) if missing. The shared
+Debian image includes pinned OpenCode and mise, Bash, Git, jq, ripgrep and
+common compiler tools. OpenCode automatic updates are disabled.
+
+## Project development environment
+
+At launch, review the project's mise configuration, install hooks and tasks,
+then approve trusting it for this session. The launcher runs `mise install`
+(using `--locked` if a root `mise.lock` exists), then starts OpenCode with
+`mise exec`. If installation fails, the agent does not start. No project code
+is executed on the host. Approval applies to the project for the whole session,
+including changes to its configuration; it is not a permanent host trust grant.
+
+Projects can declare their runtimes in `mise.toml` and expose tasks:
+
+```toml
+[tools]
+node = "22.16.0"
+
+[tasks.setup]
+run = "npm ci"
+
+[tasks.test]
+run = "npm test"
+
+[tasks.lint]
+run = "npm run lint"
+```
+
+The image's global AGENTS.md guides agents to use available project tasks and
+the project's own instructions. Setup tasks are run by the agent when needed,
+not automatically on every launch. Projects without mise can use their own
+documented commands.
+
+Installed tools and npm, pip, Gradle and XDG caches persist in a separate
+project/profile-specific volume printed by `--dry-run`. Dependencies installed
+inside the workspace (such as node_modules) persist in the checkout. Remove
+only the reported development-cache volume with `podman volume rm VOLUME_NAME`
+after exiting to reset it without deleting sessions. Other package-manager
+caches may require project-specific configuration. Extra OS packages or services
+need an explicit profile extension or a future Dev Container workflow.
 
 Local image tags include a content hash of the build context and parent image tag.
 Changing a build input prompts for a new build; unchanged inputs reuse the cached
@@ -40,7 +80,7 @@ do not remove the volume.
 
 ## Isolation
 
-- Only the selected repository and its dedicated OpenCode data volume are mounted read/write; host home and credentials are not mounted.
+- Only the selected repository and its dedicated OpenCode data and development-cache volumes are mounted read/write; host home and credentials are not mounted.
 - The agent can modify or transmit any file in that repository and use explicitly passed credentials.
 - Outbound networking is enabled. Use a separate VM for untrusted or unattended work.
 - Image versions are pinned by tag, not digest.
@@ -51,5 +91,6 @@ do not remove the volume.
 
 An explicitly selected profile may call the Base launcher with `--profile-dir DIR`.
 The profile's `containers/opencode/Containerfile` extends the shared local image
-using `ARG OPENCODE_IMAGE` and `FROM ${OPENCODE_IMAGE}`. Review its build context
+using `ARG OPENCODE_IMAGE` and `FROM ${OPENCODE_IMAGE}`. Extensions now use
+Debian (apt, not apk) and must retain the shared entrypoint. Review its build context
 before approving the build. Base owns the upstream version and runtime isolation.
