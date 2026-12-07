@@ -69,13 +69,25 @@ case "$1" in
     [[ -f "$MOCK_STATE/$3" ]]
     ;;
   run)
+    previous=
     for arg in "$@"; do
+      if [[ "$previous" == --cidfile ]]; then
+        printf '%064d\\n' 1 > "$arg"
+      fi
       case "$arg" in
         dotfiles-opencode-data-*:/opencode-data:*) : > "$MOCK_STATE/${arg%%:*}" ;;
       esac
+      previous=$arg
     done
+    if [[ "${MOCK_EXIT_CODE:-0}" != 0 ]]; then
+      stty -g > "$MOCK_STATE/terminal-before" || exit 35
+      stty raw -echo || exit 36
+      exit "$MOCK_EXIT_CODE"
+    fi
     printf '%s\\n' 'AGENT_MOCK_LAUNCHED'
     ;;
+  inspect) printf 'exited %s %s\\n' "${MOCK_EXIT_CODE:-0}" "${MOCK_OOM:-false}" ;;
+  rm) [[ "$#" == 2 && "$2" =~ ^[a-f0-9]{64}$ ]] || exit 34 ;;
   *) exit 32 ;;
 esac
 ''')
@@ -104,9 +116,21 @@ case "$1" in -u) echo 1000 ;; -g) echo 1000 ;; *) /usr/bin/id "$@" ;; esac
                                   text=True, timeout=10, check=False)
         master, slave = pty.openpty()
         try:
+            terminal_snapshot = state / "terminal-before"
+            if terminal_snapshot.exists():
+                terminal_snapshot.unlink()
             proc = subprocess.Popen(cmd, cwd=base, env=actual, stdin=slave,
                                     stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
             stdout = communicate_confirmations(proc, master, slave, *answers, timeout=10)
+            # Bash's confirmation reads can change PTY attributes on macOS.
+            # Compare with the terminal state at agent launch, not before
+            # the first confirmation prompt.
+            if actual.get("MOCK_EXIT_CODE", "0") != "0":
+                assert terminal_snapshot.is_file(), stdout
+                before = terminal_snapshot.read_text().strip()
+                after = subprocess.check_output(["stty", "-g"], stdin=slave,
+                                                text=True).strip()
+                assert before == after, (before, after, stdout)
             return subprocess.CompletedProcess(cmd, proc.returncode, stdout)
         finally:
             os.close(master)
@@ -174,7 +198,7 @@ case "$1" in -u) echo 1000 ;; -g) echo 1000 ;; *) /usr/bin/id "$@" ;; esac
                and "--build-arg OPENCODE_VERSION=2.4.5" in line for line in calls), calls
     launch = next(line for line in calls if line.startswith("run "))
     for required in ("--userns=keep-id", "--cap-drop=ALL", "--security-opt=no-new-privileges",
-                     "--read-only", "--rm", "--pull=never", "--pids-limit=256",
+                     "--read-only", "--cidfile", "--pull=never", "--pids-limit=256",
                      "--memory=4g", "--workdir /workspace", "--env HOME=/tmp",
                      "--env OPENAI_API_KEY", f"--volume {project.resolve()}:/workspace:rw"):
         assert required in launch, (required, launch)
@@ -185,9 +209,35 @@ case "$1" in -u) echo 1000 ;; -g) echo 1000 ;; *) /usr/bin/id "$@" ;; esac
     assert "--env MISE_TRUSTED_CONFIG_PATHS=/workspace" in launch
     assert "--env XDG_CACHE_HOME=/opencode-dev/cache" in launch
     assert launch.count("--volume ") == 3
+    # The CID file is a host-side Podman option, not a mounted path.
+    runtime_args = launch.split(" --interactive ", 1)[1]
     for forbidden in (str(home), str(sibling), ".ssh", "docker.sock", "synth-token-not-real"):
-        assert forbidden not in launch, (forbidden, launch)
+        assert forbidden not in runtime_args, (forbidden, launch)
     assert not any("synth-token-not-real" in line for line in calls), calls
+    assert " --rm " not in launch
+    assert next(i for i, line in enumerate(calls) if line.startswith("inspect ")) < next(
+        i for i, line in enumerate(calls) if line.startswith("rm "))
+    diagnostics = home / ".local/state/dotfiles/logs"
+    assert not list(diagnostics.glob("opencode-*")), "successful run left diagnostic files"
+
+    for exit_code, oom in ((139, "false"), (137, "true")):
+        log.write_text("")
+        crashed = run(answers=(Confirm(),), overrides={
+            "MOCK_EXIT_CODE": str(exit_code), "MOCK_OOM": oom})
+        assert crashed.returncode == exit_code, crashed.stdout
+        assert f"OpenCode exit code {exit_code}" in crashed.stdout, crashed.stdout
+        if exit_code == 139:
+            assert "SIGSEGV" in crashed.stdout
+        assert f"exited {exit_code} {oom}" in crashed.stdout, crashed.stdout
+        calls = operations()
+        assert next(i for i, line in enumerate(calls) if line.startswith("inspect ")) < next(
+            i for i, line in enumerate(calls) if line.startswith("rm "))
+        files = list(diagnostics.glob("opencode-*/diagnostics.log"))
+        assert any(f"exit_code={exit_code}\n" in file.read_text()
+                   and f"container_state=exited {exit_code} {oom}\n" in file.read_text()
+                   for file in files)
+        assert all(file.stat().st_mode & 0o077 == 0 and
+                   file.parent.stat().st_mode & 0o077 == 0 for file in files)
 
     log.write_text("")
     declined_trust = run(answers=(Deny(),))
@@ -332,7 +382,7 @@ case "$1" in -u) echo 1000 ;; -g) echo 1000 ;; *) /usr/bin/id "$@" ;; esac
     podman.rename(podman_template)
     # Use a deliberately minimal PATH so a CI runner's real Podman cannot
     # hide the missing-runtime branch of the launcher.
-    for name in ("bash", "git", "dirname", "cp", "chmod"):
+    for name in ("bash", "git", "dirname", "cp", "chmod", "stty", "mkdir", "mktemp", "rm", "rmdir"):
         target = shutil.which(name)
         assert target is not None, name
         link = bin_dir / name

@@ -14,6 +14,82 @@ image_context_hash() {
     python3 "$ROOT/src/modules/opencode/hash-context.py" "$@"
 }
 
+# Keep the attached TUI interactive; capture only allowlisted failure metadata,
+# never the environment, raw terminal stream or conversation contents.
+run_opencode() (
+    terminal_state=$(stty -g) || die 'Could not save terminal settings.'
+    run_dir=$(
+        umask 077
+        log_dir="$HOME/.local/state/dotfiles/logs"
+        mkdir -p "$log_dir" && mktemp -d "$log_dir/opencode-XXXXXX"
+    ) || die 'Could not create a private OpenCode diagnostic directory.'
+    cidfile="$run_dir/container.cid"
+    diagnostic="$run_dir/diagnostics.log"
+
+    finish() {
+        local status=$1 container_id='' state='' explanation='' cleanup_failed=false
+        trap - EXIT
+        trap '' INT TERM HUP
+        # Restore the host terminal before reporting errors or running cleanup.
+        stty "$terminal_state" || status_warning 'Could not restore terminal settings; run stty sane; reset.'
+        if ((status != 0)); then
+            # Disable mouse tracking, focus reporting, bracketed paste and
+            # alternate screen; show the cursor after an abnormal TUI exit.
+            if [[ -t 1 ]]; then
+                printf '\033[?1000l\033[?1002l\033[?1003l\033[?1005l\033[?1006l\033[?1015l\033[?1004l\033[?2004l\033[?1049l\033[?25h'
+            elif [[ -t 2 ]]; then
+                printf '\033[?1000l\033[?1002l\033[?1003l\033[?1005l\033[?1006l\033[?1015l\033[?1004l\033[?2004l\033[?1049l\033[?25h' >&2
+            fi
+        fi
+        if [[ -f "$cidfile" ]]; then
+            read -r container_id <"$cidfile" || :
+        fi
+        if [[ "$container_id" =~ ^[a-f0-9]{64}$ ]]; then
+            state=$(podman inspect --type container --format '{{.State.Status}} {{.State.ExitCode}} {{.State.OOMKilled}}' "$container_id" 2>/dev/null) || state=''
+            if [[ ! "$state" =~ ^[a-z]+[[:space:]][0-9]+[[:space:]](true|false)$ ]]; then
+                state='unavailable'
+            fi
+            # No force or volume removal. A still-running container must not
+            # be destroyed if the terminal or Podman client was interrupted.
+            if ! podman rm "$container_id" >/dev/null 2>&1; then
+                cleanup_failed=true
+                status_warning "Could not remove container $container_id; inspect it manually."
+            fi
+        else
+            container_id='unavailable'
+            state='unavailable'
+        fi
+        case "$status" in
+            139) explanation='SIGSEGV (segmentation fault)' ;;
+            137) explanation='SIGKILL (OOM possible, not proven)' ;;
+            134) explanation='SIGABRT (abort)' ;;
+            143) explanation='SIGTERM' ;;
+            130) explanation='SIGINT' ;;
+            *) explanation='See exit status and container state.' ;;
+        esac
+        if ((status != 0)) || [[ "$cleanup_failed" == true ]]; then
+            (
+                umask 077
+                printf 'exit_code=%s\nreason=%s\nimage=%s\ncontainer_id=%s\ncontainer_state=%s\ncleanup_failed=%s\n' \
+                    "$status" "$explanation" "$image" "$container_id" "$state" "$cleanup_failed" >"$diagnostic"
+            ) || status_warning 'Could not write OpenCode diagnostic metadata.'
+            status_warning "OpenCode exit code $status: $explanation"
+            status_warning "Container state (status, exit code, OOMKilled): $state"
+            status_warning "Diagnostics: $diagnostic"
+        else
+            rm -f -- "$cidfile" || :
+            rmdir -- "$run_dir" || :
+        fi
+        exit "$status"
+    }
+
+    trap 'finish "$?"' EXIT
+    trap 'exit 130' INT
+    trap 'exit 143' TERM
+    trap 'exit 129' HUP
+    podman run --cidfile "$cidfile" "$@"
+)
+
 main() {
     usage() {
         printf '%s\n' \
@@ -192,7 +268,7 @@ main() {
         exit 0
     fi
     run_args=(
-        run --rm --interactive --tty --pull=never
+        --interactive --tty --pull=never
         --userns=keep-id --user "$(id -u):$(id -g)"
         --cap-drop=ALL --security-opt=no-new-privileges --read-only
         --tmpfs /tmp:rw,nosuid,nodev,size=1g,mode=1777
@@ -213,7 +289,7 @@ main() {
     elif [[ "$continue_session" == true ]]; then
         run_args+=(--continue)
     fi
-    podman "${run_args[@]}"
+    run_opencode "${run_args[@]}"
 }
 
 main "$@"

@@ -78,6 +78,20 @@ and saved authentication, exit OpenCode and explicitly run
 `podman volume rm VOLUME_NAME` with that reported name. Bootstrap and cleanup
 do not remove the volume.
 
+## Crash recovery
+
+The launcher restores the terminal settings on exit and disables TUI mouse
+tracking on abnormal exits. It reports nonzero exit codes and saves private
+diagnostic metadata under `~/.local/state/dotfiles/logs/opencode-*/diagnostics.log`.
+The container's exit status and OOM flag are inspected before removing it;
+raw logs, credentials and conversation contents are not copied. Running
+containers are not forcibly removed. A SIGKILL of the launcher itself cannot
+be handled; run `stty sane; reset` if terminal recovery is needed.
+
+Exit 139 indicates a segmentation fault; 137 indicates SIGKILL (not
+necessarily OOM). PID exhaustion cannot be established from the exit code
+alone. Session and development-cache volumes are not removed.
+
 ## Isolation
 
 - Only the selected repository and its dedicated OpenCode data and development-cache volumes are mounted read/write; host home and credentials are not mounted.
