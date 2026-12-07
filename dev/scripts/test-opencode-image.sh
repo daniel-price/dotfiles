@@ -20,6 +20,7 @@ node = "22.16.0"
 run = "node --version"
 TOML
     docker build --build-arg "MISE_IMAGE=$MISE_IMAGE" --build-arg "OPENCODE_VERSION=$OPENCODE_VERSION" \
+        --file "$ROOT/src/modules/opencode/Containerfile" \
         --tag "$image" "$ROOT/src/modules/opencode"
     local -a args=(
         run --rm --read-only --tmpfs /tmp:rw,exec,mode=1777
