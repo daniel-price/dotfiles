@@ -171,7 +171,7 @@ case "$1" in -u) echo 1000 ;; -g) echo 1000 ;; *) /usr/bin/id "$@" ;; esac
     assert sum(line.startswith("pull ") for line in calls) == 1, calls
     assert sum(line.startswith("build ") for line in calls) == 1, calls
     assert any("--build-arg MISE_IMAGE=ghcr.io/jdx/mise:" in line
-               and "--build-arg OPENCODE_VERSION=2.3.0" in line for line in calls), calls
+               and "--build-arg OPENCODE_VERSION=2.4.5" in line for line in calls), calls
     launch = next(line for line in calls if line.startswith("run "))
     for required in ("--userns=keep-id", "--cap-drop=ALL", "--security-opt=no-new-privileges",
                      "--read-only", "--rm", "--pull=never", "--pids-limit=256",
