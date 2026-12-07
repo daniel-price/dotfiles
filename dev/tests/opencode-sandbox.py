@@ -4,6 +4,7 @@ import os
 import pty
 import shutil
 import subprocess
+import sys
 import tempfile
 from pathlib import Path
 
@@ -256,6 +257,27 @@ case "$1" in -u) echo 1000 ;; -g) echo 1000 ;; *) /usr/bin/id "$@" ;; esac
     assert image_tag(run(["--dry-run"]).stdout) == initial_shared
     assert image_tag(run([*args, "--dry-run"]).stdout) == initial_profile
 
+    # Hidden files, nested inputs, file modes and symlink targets are inputs.
+    nested = context / ".nested"
+    nested.mkdir()
+    payload = nested / "payload"
+    payload.write_text("nested input")
+    nested_tag = image_tag(run([*args, "--dry-run"]).stdout)
+    assert nested_tag != initial_profile
+    payload.chmod(0o755)
+    executable_tag = image_tag(run([*args, "--dry-run"]).stdout)
+    assert executable_tag != nested_tag
+    link = context / "link"
+    link.symlink_to(".nested/payload")
+    linked_tag = image_tag(run([*args, "--dry-run"]).stdout)
+    assert linked_tag != executable_tag
+    link.unlink()
+    link.symlink_to("Containerfile")
+    assert image_tag(run([*args, "--dry-run"]).stdout) != linked_tag
+    link.unlink()
+    shutil.rmtree(nested)
+    assert image_tag(run([*args, "--dry-run"]).stdout) == initial_profile
+
     (context / "extra.txt").write_text("profile build input")
     changed_profile = image_tag(run([*args, "--dry-run"]).stdout)
     assert changed_profile != initial_profile
@@ -297,12 +319,14 @@ case "$1" in -u) echo 1000 ;; -g) echo 1000 ;; *) /usr/bin/id "$@" ;; esac
     podman.rename(podman_template)
     # Use a deliberately minimal PATH so a CI runner's real Podman cannot
     # hide the missing-runtime branch of the launcher.
-    for name in ("bash", "git", "dirname", "cp", "chmod", "tar", "sha256sum"):
+    for name in ("bash", "git", "dirname", "cp", "chmod"):
         target = shutil.which(name)
         assert target is not None, name
         link = bin_dir / name
         if not link.exists():
             link.symlink_to(target)
+    # Use the same interpreter running the tests, not a mise shim.
+    (bin_dir / "python3").symlink_to(sys.executable)
     env["PATH"] = str(bin_dir)
     fake_mise = bin_dir / "mise"
     fake_mise.write_text('''#!/usr/bin/env bash
