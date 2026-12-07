@@ -8,7 +8,7 @@ ROOT=$(git -C "$(dirname "${BASH_SOURCE[0]}")" rev-parse --show-toplevel)
 source "$ROOT/src/modules/opencode/image-versions.sh"
 
 main() {
-    local scratch image
+    # EXIT trap runs after main returns; keep cleanup paths in script scope.
     scratch=$(mktemp -d)
     image="dotfiles-opencode-smoke:$$"
     trap 'docker image rm "$image" >/dev/null 2>&1 || :; rm -rf "$scratch"' EXIT
