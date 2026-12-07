@@ -6,11 +6,11 @@ ARG OPENCODE_VERSION
 RUN apt-get update \
     && apt-get install -y --no-install-recommends bash git jq ripgrep build-essential pkg-config unzip xz-utils \
     && rm -rf /var/lib/apt/lists/*
-# Checksums from the immutable upstream v2.3.0 GitHub release.
+# Checksums from the immutable upstream v2.4.5 GitHub release.
 RUN set -eu; \
     case "$(dpkg --print-architecture)" in \
-      amd64) arch=x64; checksum=fc0f81522aceeabac47693d88389efa2bc517ce74c2c38fd6967819fcc6e4d3b ;; \
-      arm64) arch=arm64; checksum=3207fb5cdec448d479242c0f1a14f4f7bdfcad3a79209b5eb8f9003725e93711 ;; \
+      amd64) arch=x64; checksum=51a439e5522d4dd05c2ac8e97cf3cfddeffdc3d4116f644acb901741d940fdff ;; \
+      arm64) arch=arm64; checksum=d9728b00903624972871c9c19d5c66a1851f8499d532c93666acf5a465454a5e ;; \
       *) exit 1 ;; \
     esac; \
     archive=/tmp/opencode.tar.gz; \
