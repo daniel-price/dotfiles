@@ -9,6 +9,11 @@ ROOT=$(git -C "$(dirname "${BASH_SOURCE[0]}")" rev-parse --show-toplevel)
 # shellcheck source=src/lib/common.sh
 source "$ROOT/src/lib/common.sh"
 
+# Hash actual build inputs, including uncommitted files, with Base's Python.
+image_context_hash() {
+    python3 "$ROOT/src/modules/opencode/hash-context.py" "$@"
+}
+
 main() {
     usage() {
         printf '%s\n' \
@@ -23,9 +28,7 @@ main() {
 
     version=2.3.0
     base_image="ghcr.io/anomalyco/opencode:$version"
-    # Bump the -rN suffix when changing the Containerfile, to avoid using stale builds.
-    image="localhost/dotfiles-opencode-sandbox:$version-r2"
-    shared_image=$image
+    shared_context="$ROOT/src/modules/opencode"
     profile_dir=
     project=$PWD
     dry_run=false
@@ -96,7 +99,11 @@ main() {
     repo_root=$(git -C "$project" rev-parse --show-toplevel 2>/dev/null) ||
         die 'Selected project is not a readable Git working tree.'
     [[ "$repo_root" == "$project" ]] || die 'Select exactly the Git repository root.'
-    [[ -f "$ROOT/src/modules/opencode/Containerfile" ]] || die 'Reviewed Containerfile is missing.'
+    [[ -f "$shared_context/Containerfile" ]] || die 'Reviewed Containerfile is missing.'
+    shared_hash=$(image_context_hash "$shared_context" "$base_image") ||
+        die 'Could not hash the shared OpenCode build context.'
+    shared_image="localhost/dotfiles-opencode-sandbox:$version-$shared_hash"
+    image=$shared_image
 
     if [[ -n "$profile_dir" ]]; then
         profile_dir=$(CDPATH='' cd -- "$profile_dir" && pwd -P) || die 'Could not resolve profile directory.'
@@ -104,7 +111,9 @@ main() {
         [[ "$profile_name" =~ ^[a-z0-9]+(-[a-z0-9]+)*$ ]] || die 'Invalid profile directory name.'
         profile_context="$profile_dir/containers/opencode"
         [[ -f "$profile_context/Containerfile" ]] || die 'Profile Containerfile is missing.'
-        image="localhost/dotfiles-opencode-$profile_name:$version-r2"
+        profile_hash=$(image_context_hash "$profile_context" "$shared_image") ||
+            die 'Could not hash the profile OpenCode build context.'
+        image="localhost/dotfiles-opencode-$profile_name:$version-$profile_hash"
         log "Profile build context: $profile_context"
     fi
 
@@ -152,14 +161,14 @@ main() {
             fi
             podman pull "$base_image" || die 'OpenCode base image download failed.'
         fi
-        if ! confirm "Build $shared_image (adds Bash and Git from Alpine packages) with the reviewed Containerfile?"; then
+        if ! confirm "Build $shared_image (adds Bash, Git, jq and ripgrep from Alpine packages) with the reviewed Containerfile?"; then
             log 'Declined image build; no agent launched.'
             exit 0
         fi
         podman build --pull=never \
             --build-arg "OPENCODE_IMAGE=$base_image" \
-            --file "$ROOT/src/modules/opencode/Containerfile" \
-            --tag "$shared_image" "$ROOT/src/modules/opencode" || die 'OpenCode image build failed.'
+            --file "$shared_context/Containerfile" \
+            --tag "$shared_image" "$shared_context" || die 'OpenCode image build failed.'
     fi
 
     if [[ -n "$profile_dir" ]] && ! podman image exists "$image"; then
