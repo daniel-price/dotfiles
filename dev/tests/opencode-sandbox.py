@@ -6,7 +6,6 @@ import shutil
 import subprocess
 import sys
 import tempfile
-import termios
 from pathlib import Path
 
 from confirmations import Confirm, Deny, communicate_confirmations
@@ -81,7 +80,8 @@ case "$1" in
       previous=$arg
     done
     if [[ "${MOCK_EXIT_CODE:-0}" != 0 ]]; then
-      stty raw -echo
+      stty -g > "$MOCK_STATE/terminal-before" || exit 35
+      stty raw -echo || exit 36
       exit "$MOCK_EXIT_CODE"
     fi
     printf '%s\\n' 'AGENT_MOCK_LAUNCHED'
@@ -116,11 +116,21 @@ case "$1" in -u) echo 1000 ;; -g) echo 1000 ;; *) /usr/bin/id "$@" ;; esac
                                   text=True, timeout=10, check=False)
         master, slave = pty.openpty()
         try:
-            before = termios.tcgetattr(slave)
+            terminal_snapshot = state / "terminal-before"
+            if terminal_snapshot.exists():
+                terminal_snapshot.unlink()
             proc = subprocess.Popen(cmd, cwd=base, env=actual, stdin=slave,
                                     stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
             stdout = communicate_confirmations(proc, master, slave, *answers, timeout=10)
-            assert termios.tcgetattr(slave) == before, "terminal modes were not restored"
+            # Bash's confirmation reads can change PTY attributes on macOS.
+            # Compare with the terminal state at agent launch, not before
+            # the first confirmation prompt.
+            if actual.get("MOCK_EXIT_CODE", "0") != "0":
+                assert terminal_snapshot.is_file(), stdout
+                before = terminal_snapshot.read_text().strip()
+                after = subprocess.check_output(["stty", "-g"], stdin=slave,
+                                                text=True).strip()
+                assert before == after, (before, after, stdout)
             return subprocess.CompletedProcess(cmd, proc.returncode, stdout)
         finally:
             os.close(master)
