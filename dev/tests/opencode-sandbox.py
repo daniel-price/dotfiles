@@ -14,7 +14,8 @@ SCRIPT = ROOT / "src/modules" / "opencode" / "bin" / ",opencode"
 
 with tempfile.TemporaryDirectory(prefix="dotfiles-agent-sandbox-") as scratch:
     base = Path(scratch)
-    # Exercise edits to real build inputs without modifying the source checkout.
+    # Copy the repository's source files so tests can modify
+    # container build inputs without affecting the original checkout.
     checkout = base / "dotfiles"
     shutil.copytree(ROOT / "src", checkout / "src", symlinks=True)
     subprocess.run(["git", "-C", str(checkout), "init", "-q"], check=True)
