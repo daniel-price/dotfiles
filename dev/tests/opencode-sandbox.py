@@ -199,8 +199,10 @@ case "$1" in -u) echo 1000 ;; -g) echo 1000 ;; *) /usr/bin/id "$@" ;; esac
     assert "--env MISE_TRUSTED_CONFIG_PATHS=/workspace" in launch
     assert "--env XDG_CACHE_HOME=/opencode-dev/cache" in launch
     assert launch.count("--volume ") == 3
+    # The CID file is a host-side Podman option, not a mounted path.
+    runtime_args = launch.split(" --interactive ", 1)[1]
     for forbidden in (str(home), str(sibling), ".ssh", "docker.sock", "synth-token-not-real"):
-        assert forbidden not in launch, (forbidden, launch)
+        assert forbidden not in runtime_args, (forbidden, launch)
     assert not any("synth-token-not-real" in line for line in calls), calls
     assert " --rm " not in launch
     assert next(i for i, line in enumerate(calls) if line.startswith("inspect ")) < next(
