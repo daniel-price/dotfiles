@@ -1,7 +1,9 @@
 # Build from the reviewed versioned upstream image selected by the launcher.
-# The upstream runtime image lacks common shell and VCS tools coding workflows need.
+# Provide common shell, VCS and search tools for coding workflows.
 ARG OPENCODE_IMAGE
 FROM ${OPENCODE_IMAGE}
 USER root
-RUN apk add --no-cache bash git ca-certificates
+RUN apk add --no-cache bash git ca-certificates jq ripgrep
+COPY opencode.json /opt/dotfiles-opencode/opencode.json
+ENV OPENCODE_CONFIG=/opt/dotfiles-opencode/opencode.json
 ENTRYPOINT ["opencode"]

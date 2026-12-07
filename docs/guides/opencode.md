@@ -8,7 +8,7 @@ cd /path/to/personal-git-repo
 ,opencode
 ```
 
-The launcher offers to install [Podman](podman.md) if missing.
+The launcher offers to install [Podman](podman.md) if missing. The shared image includes Bash, Git, jq and ripgrep. OpenCode automatic updates are disabled; the launcher selects the reviewed version.
 
 ## Credentials
 
