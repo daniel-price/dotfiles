@@ -35,3 +35,6 @@ jobs:
         run: bash dev/scripts/test.sh
       - name: Check validation left tracked files unchanged
         run: bash dev/scripts/check-clean.sh
+      - name: Smoke-test OpenCode development image
+        if: runner.os == 'Linux'
+        run: bash dev/scripts/test-opencode-image.sh
