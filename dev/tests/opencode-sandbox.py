@@ -14,6 +14,12 @@ SCRIPT = ROOT / "src/modules" / "opencode" / "bin" / ",opencode"
 
 with tempfile.TemporaryDirectory(prefix="dotfiles-agent-sandbox-") as scratch:
     base = Path(scratch)
+    # Exercise edits to real build inputs without modifying the source checkout.
+    checkout = base / "dotfiles"
+    shutil.copytree(ROOT / "src", checkout / "src", symlinks=True)
+    subprocess.run(["git", "-C", str(checkout), "init", "-q"], check=True)
+    ROOT = checkout
+    SCRIPT = ROOT / "src/modules" / "opencode" / "bin" / ",opencode"
     home, project, sibling, bin_dir, state = (
         base / name for name in ("home", "project space", "other-repository", "bin", "state")
     )
@@ -36,13 +42,19 @@ case "$1" in
     [[ "$2" == exists ]] || exit 30
     case "$3" in
       ghcr.io/*) [[ -e "$MOCK_STATE/base" ]] ;;
-      localhost/dotfiles-opencode-sandbox:*) [[ -e "$MOCK_STATE/local" ]] ;;
-      localhost/*) [[ -e "$MOCK_STATE/profile" ]] ;;
+      localhost/*) [[ -e "$MOCK_STATE/${3##*/}" ]] ;;
       *) exit 31 ;;
     esac
     ;;
   pull) touch "$MOCK_STATE/base" ;;
   build)
+    previous=
+    for arg in "$@"; do
+      if [[ "$previous" == --tag ]]; then
+        touch "$MOCK_STATE/${arg##*/}"
+      fi
+      previous=$arg
+    done
     if [[ "$*" == *"--tag localhost/dotfiles-opencode-sandbox:"* ]]; then
       touch "$MOCK_STATE/local"
     else
@@ -228,13 +240,63 @@ case "$1" in -u) echo 1000 ;; -g) echo 1000 ;; *) /usr/bin/id "$@" ;; esac
     assert repeated_profile.returncode == 0 and "AGENT_MOCK_LAUNCHED" in repeated_profile.stdout
     assert not any(line.startswith(("pull ", "build ")) for line in operations())
 
+    # Cache by actual image tag, not just by image family. File timestamps
+    # alone are not build changes; edits to either context are.
+    def image_tag(output):
+        return output.split("local image: ", 1)[1].split(".\n", 1)[0]
+
+    base_context = ROOT / "src/modules/opencode"
+    initial_shared = image_tag(run(["--dry-run"]).stdout)
+    initial_profile = image_tag(run([*args, "--dry-run"]).stdout)
+    profile_mount = next(part for part in launch.split()
+                         if part.endswith(":/opencode-data:rw,U,nocopy"))
+    os.utime(base_context / "Containerfile", (1, 1))
+    os.utime(context / "Containerfile", (1, 1))
+    assert image_tag(run(["--dry-run"]).stdout) == initial_shared
+    assert image_tag(run([*args, "--dry-run"]).stdout) == initial_profile
+
+    (context / "extra.txt").write_text("profile build input")
+    changed_profile = image_tag(run([*args, "--dry-run"]).stdout)
+    assert changed_profile != initial_profile
+    assert image_tag(run(["--dry-run"]).stdout) == initial_shared
+    log.write_text("")
+    rebuilt = run([*args, "-c"], answers=(Confirm(), Confirm()))
+    assert rebuilt.returncode == 0, rebuilt.stdout
+    builds = [line for line in operations() if line.startswith("build ")]
+    assert len(builds) == 1 and f"--tag {changed_profile} " in builds[0], builds
+    assert any(line.startswith("run ") and profile_mount in line and line.endswith("--continue")
+               for line in operations())
+
+    config = base_context / "opencode.json"
+    config.write_text(config.read_text() + "\n")
+    changed_shared = image_tag(run(["--dry-run"]).stdout)
+    dependent_profile = image_tag(run([*args, "--dry-run"]).stdout)
+    assert changed_shared != initial_shared and dependent_profile != changed_profile
+    log.write_text("")
+    rebuilt = run([*args, "-c"], answers=(Confirm(), Confirm(), Confirm()))
+    assert rebuilt.returncode == 0, rebuilt.stdout
+    builds = [line for line in operations() if line.startswith("build ")]
+    assert len(builds) == 2, builds
+    assert f"--tag {changed_shared} " in builds[0], builds
+    assert f"--build-arg OPENCODE_IMAGE={changed_shared} " in builds[1], builds
+    assert f"--tag {dependent_profile} " in builds[1], builds
+    assert any(line.startswith("run ") and profile_mount in line and line.endswith("--continue")
+               for line in operations())
+
+    log.write_text("")
+    cached = run(["-c"], answers=(Confirm(),))
+    assert cached.returncode == 0, cached.stdout
+    assert not any(line.startswith(("pull ", "build ")) for line in operations())
+    assert any(line.startswith("run ") and state_mount in line and line.endswith("--continue")
+               for line in operations())
+
     # Missing runtime is offered through the reusable mise-backed prerequisite,
     # not an inline apt command or a silent Podman installation.
     podman_template = bin_dir / "podman-template"
     podman.rename(podman_template)
     # Use a deliberately minimal PATH so a CI runner's real Podman cannot
     # hide the missing-runtime branch of the launcher.
-    for name in ("bash", "git", "dirname", "cp", "chmod"):
+    for name in ("bash", "git", "dirname", "cp", "chmod", "tar", "sha256sum"):
         target = shutil.which(name)
         assert target is not None, name
         link = bin_dir / name

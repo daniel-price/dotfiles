@@ -10,6 +10,11 @@ cd /path/to/personal-git-repo
 
 The launcher offers to install [Podman](podman.md) if missing. The shared image includes Bash, Git, jq and ripgrep. OpenCode automatic updates are disabled; the launcher selects the reviewed version.
 
+Local image tags include a content hash of the build context and parent image tag.
+Changing a build input prompts for a new build; unchanged inputs reuse the cached
+image. Profile images also rebuild when the shared image changes. Session volumes
+are independent of image tags. Older cached images are left untouched.
+
 ## Credentials
 
 ```sh
