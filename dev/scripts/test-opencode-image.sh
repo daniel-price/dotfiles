@@ -23,7 +23,7 @@ TOML
         --file "$ROOT/src/modules/opencode/Containerfile" \
         --tag "$image" "$ROOT/src/modules/opencode"
     local -a args=(
-        run --rm --read-only --tmpfs /tmp:rw,exec,mode=1777
+        run --rm --read-only --tmpfs "/tmp:rw,exec,mode=1777"
         --user "$(id -u):$(id -g)"
         --env HOME=/tmp --env XDG_CONFIG_HOME=/tmp/.config
         --env XDG_DATA_HOME=/opencode-data --env XDG_CACHE_HOME=/opencode-dev/cache
