@@ -139,9 +139,9 @@ exec "@GIT@" "$@"
     log_dir.mkdir(parents=True, mode=0o700)
     update_log = log_dir / "bootstrap-test"
     update_log.touch(mode=0o600)
-    status, out = run([script, "--apply"], (Confirm(), Deny()),
-                      {"DOTFILES_LOG_FILE": str(update_log), "DOTFILES_VERBOSE": "false",
-                       "XDG_STATE_HOME": str(state_dir), "DOTFILES_LOG_SCOPE": "bootstrap"})
+    quiet_env = {"DOTFILES_LOG_FILE": str(update_log), "DOTFILES_VERBOSE": "false",
+                 "XDG_STATE_HOME": str(state_dir), "DOTFILES_LOG_SCOPE": "bootstrap"}
+    status, out = run([script, "--apply"], (Confirm(), Deny()), quiet_env)
     assert status == 0, out
     assert "→ Machine configuration changes:" in out, out
     assert '-node = "1.0.0"' in out and '+node = "2.0.0"' in out, out
@@ -175,6 +175,8 @@ exec "@GIT@" "$@"
     # A dirty checkout (including untracked files) must not fetch or switch.
     git("-C", checkout, "switch", "-q", "feature/test")
     (checkout / "scratch").write_text("preserve\n")
+    (checkout / "staged").touch()
+    git("-C", checkout, "add", "staged")
     cached = git("-C", checkout, "rev-parse", "refs/remotes/origin/main")
     push("v4")
     status, out = run([script, "--apply"], (Confirm(), Confirm()))
@@ -182,6 +184,12 @@ exec "@GIT@" "$@"
     assert git("-C", checkout, "branch", "--show-current") == "feature/test"
     assert git("-C", checkout, "rev-parse", "refs/remotes/origin/main") == cached
     assert (checkout / "scratch").read_text() == "preserve\n"
+    assert "A  staged" in out and "?? scratch" in out, out
+    status, out = run([script, "--apply", "--require-current"], (), quiet_env)
+    assert status != 0 and "bootstrap will not run" in out, out
+    assert "A  staged" in out and "?? scratch" in out, out
+    git("-C", checkout, "rm", "--cached", "staged")
+    (checkout / "staged").unlink()
     (checkout / "scratch").unlink()
 
     status, out = run([script, "--apply"], (Confirm(), Deny()))
