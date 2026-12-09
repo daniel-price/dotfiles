@@ -133,7 +133,7 @@ main() {
     # rather than relying on Git switch to discover problems half-way through.
     if [[ -n "$changes" ]]; then
         local status_detail
-        status_detail=$(printf '\n  Git status (short):\n%s' "$(sed 's/^/    /' <<<"$changes")")
+        printf -v status_detail '\n  Git status (short):\n    %s' "${changes//$'\n'/$'\n    '}"
         skip_update 'Update skipped: commit, stash manually or remove local changes first.' "$status_detail"
     fi
 
