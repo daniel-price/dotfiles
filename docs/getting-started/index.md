@@ -21,7 +21,8 @@ sources must be available before installing the reviewed packages.
 
 The updater shows changes to the Base machine manifest and exact tool pins before
 asking to move the checkout. Bootstrap then separately asks to install missing
-pinned versions; it does not run an unpinned `mise upgrade`.
+pinned versions; it does not run an unpinned `mise upgrade`. If local changes
+block the update, bootstrap lists the affected files with their short Git status.
 
 For an intentional tool version upgrade, change the pins in
 `src/home/.config/mise/base-tools.toml` in a reviewed PR, merge it, and run

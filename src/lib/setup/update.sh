@@ -45,10 +45,11 @@ main() {
     # Composed commands must stop on declined/skipped updates; ordinary --apply
     # remains an exit-zero no-op in those cases.
     skip_update() {
-        log "$1"
+        local details=${2:-}
         if [[ "$require_current" == true ]]; then
-            die "$1 Could not verify an approved update; bootstrap will not run."
+            die "$1 Could not verify an approved update; bootstrap will not run.$details"
         fi
+        log "$1$details"
         exit 0
     }
 
@@ -131,7 +132,9 @@ main() {
     # Do not even fetch a dirty checkout. Untracked files are considered conflicts,
     # rather than relying on Git switch to discover problems half-way through.
     if [[ -n "$changes" ]]; then
-        skip_update 'Update skipped: commit, stash manually or remove local changes first.'
+        local status_detail
+        printf -v status_detail '\n  Git status (short):\n    %s' "${changes//$'\n'/$'\n    '}"
+        skip_update 'Update skipped: commit, stash manually or remove local changes first.' "$status_detail"
     fi
 
     if ! confirm "Fetch the latest origin/main from $origin? (updates remote-tracking metadata only)"; then
