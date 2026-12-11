@@ -51,3 +51,5 @@ id_ed25519*
 /docs/guides/tools.md
 /docs/guides/cli.md
 /docs/guides/argc.md
+
+__pycache__

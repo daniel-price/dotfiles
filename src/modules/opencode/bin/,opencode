@@ -84,9 +84,12 @@ run_opencode() (
     }
 
     trap 'finish "$?"' EXIT
-    trap 'exit 130' INT
     trap 'exit 143' TERM
     trap 'exit 129' HUP
+    # Pass Ctrl+C through to OpenCode. Ignore SIGINT in the launcher so Ctrl+C
+    # does not kill the launcher session; ignored signals are inherited by
+    # podman, and in TTY/raw mode the keystroke is delivered to OpenCode as input.
+    trap '' INT
     podman run --cidfile "$cidfile" "$@"
 )
 
