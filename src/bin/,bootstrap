@@ -73,7 +73,7 @@ main() {
         if [[ -n "$existing" ]]; then
             version=$(mise_version "$existing") ||
                 die "Found mise at $existing but could not read its version; nothing changed."
-            log "Existing mise $version at $existing; skipped installation and upgrade."
+            log "Existing mise $version at $existing."
             return
         fi
 
@@ -82,7 +82,7 @@ main() {
                 die "Mise destination exists but is not a regular file: $target"
             version=$(mise_version "$target") ||
                 die "Found mise destination at $target but could not read its version; nothing changed."
-            log "Existing mise $version at $target; skipped installation and upgrade."
+            log "Existing mise $version at $target."
             return
         fi
         for directory in "$HOME/.local" "$HOME/.local/bin"; do
@@ -219,7 +219,18 @@ main() {
         status_warning 'Bootstrap stopped: mise is not installed.'
         exit 0
     fi
-    mise_supports_dot "$mise" || die 'mise 2026.11.9 or newer is required for native machine bootstrap.'
+    if ! mise_supports_dot "$mise"; then
+        current=$(mise_version "$mise") || die 'Could not read the installed mise version.'
+        required=${MISE_VERSION#v}
+        [[ "$current" =~ ^v?[0-9]+[.][0-9]+[.][0-9]+$ ]] ||
+            die "Unrecognised mise version '$current'. Install mise $required or newer."
+        confirm "Update mise from $current to $required without updating plugins?" ||
+            die "mise $required or newer is required for native machine bootstrap."
+        run_step 'Updating mise' "$mise" self-update --yes --no-plugins "$required" ||
+            die "Could not update mise. Install mise $required or newer using your package manager and rerun bootstrap."
+        mise_supports_dot "$mise" ||
+            die "After updating, mise $required or newer is still required. Check which mise is on PATH."
+    fi
     # Run from / so the checkout's root mise.toml (dev tooling) is never loaded.
     # The single reviewed machine config is the only global config for these calls.
     export MISE_GLOBAL_CONFIG_FILE="$ROOT/src/mise.toml"

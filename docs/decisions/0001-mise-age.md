@@ -41,7 +41,8 @@ Bootstrap pins mise `v2026.11.9`. With separate approval for download and
 execution, it downloads that immutable GitHub Release installer to a temporary
 file, verifies its committed SHA-256, and runs it with GitHub-only release
 downloads. The release installer verifies the selected binary before writing
-`~/.local/bin/mise`. Existing mise installations are not upgraded or replaced.
+`~/.local/bin/mise`. Bootstrap offers a separately approved self-update only when
+the installed mise is too old.
 Bootstrap does not activate mise, trust configuration, install a tool, or
 modify shell startup files.
 
