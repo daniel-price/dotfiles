@@ -75,7 +75,7 @@ Run `,profiles` to select, update and activate personal profiles. Like bootstrap
 
 Bootstrap accepts HTTPS and SSH URLs for `daniel-price/lazyvim`. For a different origin, it offers to back up the clean checkout under `~/.config/nvim.backup-*/nvim` and install a fresh clone. Decline to skip Neovim. A failed clone leaves your checkout untouched. If Git lists local changes, commit or stash them before retrying.
 
-Bootstrap syncs the [LazyVim configuration](https://github.com/daniel-price/lazyvim) and restores plugins from its lockfile. Close running Neovim sessions before bootstrapping. Plugin restoration, Mason tools and Tree-sitter parsers run in one headless session with a progress indicator; the tracked lockfile is not updated by bootstrap. If a Mason tool fails, bootstrap names the failed and missing packages on the terminal; installer details remain in the private log and `:MasonLog`.
+Bootstrap syncs the [LazyVim configuration](https://github.com/daniel-price/lazyvim) and restores plugins from its lockfile. Close running Neovim sessions before bootstrapping. Approve the mise install of `tree-sitter` so Neovim can compile missing parsers. Plugin restoration, Mason tools and Tree-sitter parsers run in one headless session with a progress indicator; the tracked lockfile is not updated by bootstrap. If a Mason tool fails, bootstrap names the failed and missing packages on the terminal; installer details remain in the private log and `:MasonLog`.
 
 ```sh
 ,nvim-update
