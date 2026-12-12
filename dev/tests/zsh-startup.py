@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """Portable aliases and prompt startup with and without optional dependency."""
 import os
+import pty
+import select
 import shutil
 import subprocess
 import tempfile
@@ -180,6 +182,55 @@ with tempfile.TemporaryDirectory(prefix="dotfiles-zsh-startup-") as temporary:
     inactive = run('cd "$HOME/outside"', interactive=True,
                    overrides={**test_env, "ZELLIJ": ""})
     assert inactive.returncode == 0 and not log.exists(), inactive.stdout
+
+    # Real PTY, fake SSH and Zellij. Ensure switching tabs cannot redirect a rename.
+    master, slave = pty.openpty()
+
+    def tty_run(expr, extra):
+        return subprocess.run(
+            [zsh, "-fic", f'source "$HOME/.zshrc"; {expr}'],
+            env=dict(env, **extra), stdin=slave, stdout=slave, stderr=slave, timeout=10,
+        )
+
+    try:
+        remote = tty_run('cd "$HOME/project with spaces/child"; _dotfiles_ssh_title',
+                         {"SSH_CONNECTION": "fake", "HOST": "pc.example", "ZELLIJ": ""})
+        assert remote.returncode == 0
+        assert select.select([master], [], [], 1)[0]
+        assert b"\033]2;ssh pc:child\007" in os.read(master, 8192)
+        if shutil.which("jq", path=env["PATH"]):
+            zellij.write_text("""#!/bin/sh
+case "$2" in
+list-panes)
+    folder=$(cat "$HOME/folder" 2>/dev/null || echo first)
+    echo '[{"id":1,"is_plugin":false,"tab_id":3,"title":"ssh wrong:other"},
+           {"id":2,"is_plugin":false,"tab_id":7,"tab_name":"local name","title":"ssh pc:'"$folder"'"}]'
+    ;;
+*) echo "$*" >> "$DOTFILES_TEST_ZELLIJ_LOG" ;;
+esac
+""")
+            ssh = bin_dir / "ssh"
+            ssh.write_text("""#!/bin/sh
+[ "$*" = "-p 2222 pc" ] || exit 2
+for i in 1 2 3 4 5; do
+    grep -q 'pc:first' "$DOTFILES_TEST_ZELLIJ_LOG" && echo second > "$HOME/folder"
+    grep -q 'pc:second' "$DOTFILES_TEST_ZELLIJ_LOG" && exit 42
+    sleep 1
+done
+exit 1
+""")
+            ssh.chmod(0o755)
+            result = tty_run('ssh -p 2222 pc; rc=$?; sleep 0.3; exit "$rc"',
+                             {**test_env, "ZELLIJ_PANE_ID": "2"})
+            assert result.returncode == 42, log.read_text()
+            assert log.read_text().splitlines()[1:] == [
+                "action rename-tab-by-id 7 ssh pc:first",
+                "action rename-tab-by-id 7 ssh pc:second",
+                "action rename-tab-by-id 7 local name",
+            ], log.read_text()
+    finally:
+        os.close(master)
+        os.close(slave)
 
     print("PASS: Native mise Zsh startup, aliases, prompt and autosuggestions")
 
