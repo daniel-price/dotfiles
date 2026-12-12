@@ -128,11 +128,35 @@ printf '%s  %s\n' "$MOCK_SHA256" "$file"
     assert "[info]" not in repeated.stdout
     assert log.read_text() == before, log.read_text()
 
-    target.write_text("#!/usr/bin/env sh\necho '2026.8.15 fake'\n")
+    target.write_text("""#!/usr/bin/env sh
+if [ "$1" = self-update ]; then
+    echo "$*" >> "$MOCK_LOG"
+    case "$MOCK_UPDATE" in
+        fail) exit 1 ;;
+        stale) exit 0 ;;
+        succeed) touch "$HOME/updated" ;;
+    esac
+elif [ "$1" = --version ]; then
+    if [ -f "$HOME/updated" ]; then echo '2026.11.9 fake'; else echo '2026.8.15 fake'; fi
+elif [ ! -f "$HOME/updated" ]; then
+    exit 1
+fi
+""")
     target.chmod(0o755)
     old = subprocess.run(["bash", str(SCRIPT), "--no-update"], cwd=temp, env=env,
                          stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                          stderr=subprocess.STDOUT, text=True)
     assert old.returncode != 0 and "2026.11.9 or newer" in old.stdout, old.stdout
     assert log.read_text() == before
+    declined = run_tty(Deny())
+    assert declined[0] != 0 and "2026.8.15" in declined[1], declined
+    assert log.read_text() == before
+    for mode, message in (("fail", "package manager"), ("stale", "still required")):
+        env["MOCK_UPDATE"] = mode
+        failed = run_tty(Confirm())
+        assert failed[0] != 0 and message in failed[1], failed
+    env["MOCK_UPDATE"] = "succeed"
+    updated = run_tty(Confirm(), Deny(), Deny())
+    assert updated[0] == 0 and (home / "updated").exists(), updated
+    assert log.read_text()[len(before):].splitlines() == ["self-update --yes --no-plugins 2026.11.9"] * 3
     print("PASS: Mise installer consent, checksum, existing version and repeatability")
