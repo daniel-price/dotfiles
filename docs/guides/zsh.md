@@ -69,3 +69,11 @@ Headless machines can decline the OS package offer; noninteractive bootstrap wil
 ## Zellij tab names
 
 Inside an interactive Zellij session, the active tab follows the Git repository root (or current directory outside Git) on shell startup and directory changes. Outside Zellij nothing is renamed.
+
+With these dotfiles on both machines, run `ssh pc` in Zellij. The tab shows
+`ssh pc:folder` using the remote hostname and current directory, even inside
+a Git repository. Disconnecting restores the previous tab name.
+
+The local shell checks the pane title once a second using `jq` during interactive
+SSH. A manually named pane can hide the remote title. Use `command ssh pc`
+to bypass tracking.

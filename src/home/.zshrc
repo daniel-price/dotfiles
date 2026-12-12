@@ -117,6 +117,17 @@ if [[ -o interactive ]] && (( $+commands[atuin] )); then
   eval "$(atuin init zsh --disable-up-arrow)"
 fi
 
+# Send the remote directory as a terminal title, without forwarding sockets or credentials.
+if [[ -o interactive && -n ${SSH_CONNECTION:-} ]]; then
+  _dotfiles_ssh_title() {
+    [[ -t 1 ]] || return 0
+    local label="ssh ${HOST%%.*}:${PWD:t}"
+    printf '\033]2;%s\007' "${label//[[:cntrl:]]/}"
+  }
+  autoload -Uz add-zsh-hook
+  add-zsh-hook precmd _dotfiles_ssh_title
+fi
+
 # doc: Zellij tab names | Rename the active tab to the Git root or current directory on directory changes.
 if [[ -o interactive && -n "${ZELLIJ:-}" ]] && (( $+commands[zellij] )); then
   _dotfiles_zellij_tab_name_update() {
@@ -130,6 +141,49 @@ if [[ -o interactive && -n "${ZELLIJ:-}" ]] && (( $+commands[zellij] )); then
   autoload -Uz add-zsh-hook
   add-zsh-hook chpwd _dotfiles_zellij_tab_name_update
   _dotfiles_zellij_tab_name_update
+
+  # Only observe our own pane. The pipe closes when ssh returns, even on failure.
+  _dotfiles_watch_ssh_title() {
+    local pane=${ZELLIJ_PANE_ID#terminal_} row tab original title last
+    zmodload zsh/zselect || return
+    while true; do
+      row=$(command zellij action list-panes --json | command jq -er --arg id "$pane" '
+        .[] | select(.is_plugin == false and (.id | tostring) == $id)
+        | [.tab_id, .tab_name, .title] | map(tostring | gsub("[[:cntrl:]]"; "")) | join("\t")') || break
+      if [[ -z $tab ]]; then
+        tab=${row%%$'\t'*}
+        original=${row#*$'\t'}
+        original=${original%%$'\t'*}
+      fi
+      [[ ${row%%$'\t'*} == "$tab" ]] || break
+      title=${row##*$'\t'}
+      if [[ $title == 'ssh '*:* && $title != "$last" ]]; then
+        command zellij action rename-tab-by-id "$tab" "${title[1,100]}" || break
+        last=$title
+      fi
+      # A timeout means SSH is still running. EOF means the writer has closed.
+      zselect -t 100 0 && break
+    done
+    if [[ -n $last ]]; then
+      command zellij action rename-tab-by-id "$tab" "$original"
+    fi
+  }
+
+  ssh() {
+    if [[ -z ${ZELLIJ_PANE_ID:-} || ! -t 0 || ! -t 1 ]] || (( ! $+commands[jq] )); then
+      command ssh "$@"
+      return $?
+    fi
+    local notify_fd
+    printf '\033[22;0t'
+    exec {notify_fd}> >(_dotfiles_watch_ssh_title >/dev/null 2>&1)
+    {
+      command ssh "$@"
+    } always {
+      printf '\033[23;0t'
+      exec {notify_fd}>&-
+    }
+  }
 fi
 
 # Load syntax highlighting last, after interactive widgets have been registered.
