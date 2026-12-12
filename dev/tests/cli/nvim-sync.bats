@@ -142,3 +142,71 @@ MISE
   [ "$status" -eq 0 ]
   [[ "$output" == *'Mason bootstrap scenarios passed'* ]]
 }
+
+prepare_checkout() {
+  source "$COMMON"
+  source "$NVIM"
+  NVIM_CONFIG_REMOTE="$remote"
+  confirm() { [[ "$answer" == yes ]]; }
+  run_step() { shift; "$@"; }
+  nvim_prepare_checkout "$config"
+}
+
+@test "bootstrap backs up a different checkout only after approval" {
+  git -C "$config" remote set-url origin git@github.com:daniel-price/nvim.git
+  local_commit original
+  answer=no
+  run prepare_checkout
+  [ "$status" -eq 2 ]
+  [ "$(cat "$config/lazy-lock.json")" = original ]
+  answer=yes
+  run prepare_checkout
+  [ "$status" -eq 0 ]
+  [ "$(cat "$config/lazy-lock.json")" = '{}' ]
+  [ "$(cat "$config".backup-*/nvim/lazy-lock.json)" = original ]
+  answer=no
+  run prepare_checkout
+  [ "$status" -eq 0 ]
+}
+
+@test "bootstrap keeps the original after a failed clone" {
+  remote="$BATS_TEST_TMPDIR/missing.git"
+  answer=yes
+  run prepare_checkout
+  [ "$status" -eq 1 ]
+  [ -d "$config/.git" ]
+  ! compgen -G "$config.backup-*"
+}
+
+@test "bootstrap reports untracked files before offering replacement" {
+  git -C "$config" remote set-url origin https://example.invalid/other.git
+  touch "$config/local.lua"
+  answer=yes
+  run prepare_checkout
+  [ "$status" -eq 1 ]
+  [[ "$output" == *'?? local.lua'* ]]
+  [ -f "$config/local.lua" ]
+}
+
+@test "both GitHub SSH forms pass checkout validation" {
+  source "$COMMON"
+  source "$NVIM"
+  for origin in git@github.com:daniel-price/lazyvim.git ssh://git@github.com/daniel-price/lazyvim; do
+    git -C "$config" remote set-url origin "$origin"
+    nvim_validate_checkout "$config"
+  done
+}
+
+@test "bootstrap restores the backup if installing the staged checkout fails" {
+  git -C "$config" remote set-url origin https://example.invalid/other.git
+  local_commit original
+  answer=yes
+  mv() {
+    [[ "$1" != */new ]] || return 1
+    command mv "$@"
+  }
+  run prepare_checkout
+  [ "$status" -eq 1 ]
+  [ "$(cat "$config/lazy-lock.json")" = original ]
+  ! compgen -G "$config.backup-*"
+}
