@@ -12,6 +12,7 @@ opencode = tomllib.loads((ROOT / "src/modules/opencode/config.opencode.toml").re
 assert bootstrap["include"] == ["./home/.config/mise/base-tools.toml"]
 assert global_config["include"] == ["./base-tools.toml"]
 assert "tools" not in bootstrap and "tools" not in global_config
+assert "tree-sitter" in base_tools["tools"], "Headless Neovim needs the CLI to build parsers"
 assert "opencode" not in base_tools["tools"], "OpenCode must be opt-in"
 # Selecting OpenCode only exposes a launcher, never a native host agent.
 assert "tools" not in opencode and "bootstrap" not in opencode
