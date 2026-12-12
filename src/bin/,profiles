@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Discover and reconcile explicitly selected personal mise profiles.
+# Discover and reconcile explicitly selected mise profiles.
 set -euo pipefail
 
 ROOT=$(git -C "$(dirname "${BASH_SOURCE[0]}")" rev-parse --show-toplevel)
@@ -258,6 +258,17 @@ reconcile_selected_profile() {
     fi
 }
 
+# Read paginated GitHub responses. The built-in OpenCode environment is
+# managed separately and must never be treated as a profile checkout.
+profile_repositories() {
+    jq -r --arg owner "$1" '
+        .[] | select(.archived == false and .owner.login == $owner)
+        | select(.name | test("^\\.dotfiles-profile-[a-z0-9]+(-[a-z0-9]+)*$"))
+        | select(.name != ".dotfiles-profile-opencode")
+        | $owner + "/" + .name
+    ' | LC_ALL=C sort -u
+}
+
 main() {
     export DOTFILES_VERBOSE=false
     local arg
@@ -266,7 +277,7 @@ main() {
         -v | --verbose) DOTFILES_VERBOSE=true ;;
         -h | --help)
             printf '%s\n' 'Usage: ,profiles [-v|--verbose]' \
-                'Discover, enable, update and disable personal profiles owned by your authenticated GitHub account.' \
+                'Discover, enable, update and disable profiles owned by your authenticated GitHub account.' \
                 '--verbose: show full third-party command output.'
             return
             ;;
@@ -276,7 +287,7 @@ main() {
     [[ -t 0 && -t 1 ]] || die 'An interactive terminal is required.'
     local tool owner repos selected repo name target manifest config_dir rc
     local changed=false pending=false enabled preselected='' operation
-    local -a choose_args=(--no-limit --header 'Select desired personal profiles (space to toggle, enter to confirm)')
+    local -a choose_args=(--no-limit --header 'Select desired profiles (space to toggle, enter to confirm)')
     for tool in git gh gum mise jq; do
         command -v "$tool" >/dev/null || die "$tool is required; run Base bootstrap first."
     done
@@ -288,11 +299,9 @@ main() {
     rc="$config_dir/miserc.local.toml"
     owner=$(gh api --hostname github.com user --jq .login 2>>"$DOTFILES_LOG_FILE") || die 'Authenticate with gh auth login first.'
     [[ "$owner" =~ ^[A-Za-z0-9-]+$ ]] || die 'Invalid GitHub login.'
-    repos=$(gh api --hostname github.com --paginate 'user/repos?affiliation=owner&per_page=100' --jq '
-        .[] | select(.archived == false and (.name | test("^\\.dotfiles-profile-personal(-[a-z0-9]+)*$"))) | .full_name
-    ' 2>>"$DOTFILES_LOG_FILE") || die 'Could not discover profiles.'
-    repos=$(printf '%s\n' "$repos" | awk -v owner="$owner" 'index($0, owner "/") == 1' | sort -u)
-    [[ -n "$repos" ]] || { warn 'No matching personal profile repositories found.'; return; }
+    repos=$(gh api --hostname github.com --paginate 'user/repos?affiliation=owner&per_page=100' 2>>"$DOTFILES_LOG_FILE" |
+        profile_repositories "$owner") || die 'Could not discover profiles.'
+    [[ -n "$repos" ]] || { warn 'No matching profile repositories found.'; return; }
     enabled=$(edit_environment "$rc" read) || die 'Could not read profile selection.'
     while IFS= read -r repo; do
         name="${repo#*/.dotfiles-profile-}"
@@ -308,7 +317,6 @@ main() {
     selected=$(printf '%s\n' "$repos" | gum choose "${choose_args[@]}") || return 0
     while IFS= read -r repo; do
         [[ -n "$repo" ]] || continue
-        [[ "$repo" == "$owner/"* && "${repo#*/}" =~ ^\.dotfiles-profile-personal(-[a-z0-9]+)*$ ]] || die 'Invalid selection.'
         grep -Fxq "$repo" <<<"$repos" || die 'Selection was not discovered.'
     done <<<"$selected"
 

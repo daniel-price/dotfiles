@@ -250,11 +250,12 @@ main() {
     remove_link "$config/mise/config.opencode.toml" setup/config.opencode.toml src/modules/opencode/config.opencode.toml
 
     # Profiles are private, independent checkouts. Remove only links sourced
-    # from selected personal-profile paths, and keep the checkout and its data.
-    for profile in "${XDG_CONFIG_HOME:-$config}"/mise/conf.d/personal*; do
+    # from matching profile paths, and keep the checkout and its data.
+    for profile in "${XDG_CONFIG_HOME:-$config}"/mise/conf.d/*; do
         [[ -d "$profile/.git" && ! -L "$profile" ]] || continue
         current=$(git -C "$profile" remote get-url origin 2>/dev/null || :)
-        [[ "$current" =~ ^(https://github\.com/|git@github\.com:)[A-Za-z0-9-]+/\.dotfiles-profile-personal(-[a-z0-9]+)*(\.git)?$ ]] || continue
+        [[ "$current" =~ ^(https://github\.com/|git@github\.com:)[A-Za-z0-9-]+/\.dotfiles-profile-([a-z0-9]+(-[a-z0-9]+)*)(\.git)?$ ]] || continue
+        [[ "${profile##*/}" == "${BASH_REMATCH[2]}" && "${profile##*/}" != opencode ]] || continue
         if [[ -d "$config" && ! -L "$config" ]]; then
             while IFS= read -r -d '' path; do
                 safe_path "$path" || continue

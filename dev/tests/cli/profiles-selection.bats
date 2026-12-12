@@ -237,3 +237,31 @@ JSON
     [ -e "$BATS_TEST_TMPDIR/applied" ]
     grep -q 'package plan' "$DOTFILES_LOG_FILE"
 }
+
+@test "discover owned profiles across pages and exclude archived, malformed and built-in names" {
+    run profile_repositories owner <<'JSON'
+[
+  {"owner":{"login":"owner"},"archived":false,"name":".dotfiles-profile-work","private":true},
+  {"owner":{"login":"owner"},"archived":false,"name":".dotfiles-profile-personal"},
+  {"owner":{"login":"owner"},"archived":true,"name":".dotfiles-profile-old"},
+  {"owner":{"login":"other"},"archived":false,"name":".dotfiles-profile-foreign"}
+]
+[
+  {"owner":{"login":"owner"},"archived":false,"name":".dotfiles-profile-home-server"},
+  {"owner":{"login":"owner"},"archived":false,"name":".dotfiles-profile-work"},
+  {"owner":{"login":"owner"},"archived":false,"name":".dotfiles-profile-opencode"},
+  {"owner":{"login":"owner"},"archived":false,"name":".dotfiles-profile-bad--name"},
+  {"owner":{"login":"owner"},"archived":false,"name":"unrelated-repo"}
+]
+JSON
+    [ "$status" -eq 0 ]
+    [ "$output" = "$(printf '%s\n' owner/.dotfiles-profile-{home-server,personal,work})" ]
+}
+
+@test "work can be added and removed alongside personal and an optional module" {
+    echo 'env = ["personal","opencode"]' >"$rc"
+    edit_environment "$rc" add work
+    enabled_profile "$(edit_environment "$rc" read)" work
+    edit_environment "$rc" remove work
+    [ "$(edit_environment "$rc" read)" = '["personal","opencode"]' ]
+}

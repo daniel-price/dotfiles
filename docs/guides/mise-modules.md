@@ -39,12 +39,16 @@ Use authorised repositories only. Private module integration is pending validati
 
 [Mise documentation](https://mise.jdx.dev/bootstrap/modules.html)
 
-## Discover personal profiles
+## Discover profiles
 
-Run `,profiles` after authenticating with `gh auth login`. Select one or more
-repositories owned by the authenticated account named `.dotfiles-profile-personal`
-or `.dotfiles-profile-personal-<suffix>`. Each must contain a matching
-`mise.personal.toml` or `mise.personal-<suffix>.toml` at its root.
+Run `,profiles` after `gh auth login`. The picker lists non-archived repositories
+you own named `.dotfiles-profile-<name>`, including private repos. Use lowercase
+letters and digits separated by single hyphens. The built-in `opencode` name is reserved.
+
+For example, `.dotfiles-profile-work` must contain `mise.work.toml` at its root.
+Selecting it clones the repo into `~/.config/mise/conf.d/work` and offers to
+add `work` to your existing environments. The same rule applies to `personal`
+and `home-server`.
 
 Review profile code before approving a clone, fast-forward update or activation.
 Mise treats global configuration as trusted, so there is no separate trust prompt.
