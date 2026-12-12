@@ -3,6 +3,20 @@
 
 NVIM_CONFIG_REMOTE='https://github.com/daniel-price/lazyvim.git'
 
+nvim_require_clean() {
+    local changes
+    changes=$(git -C "$1" status --porcelain --untracked-files=all) || {
+        report_error "Could not check Neovim Git status in $1."
+        return 1
+    }
+    if [[ -n "$changes" ]]; then
+        report_error "Neovim config has uncommitted changes. Commit or stash them in $1 before retrying."
+        printf '%s\n' "$changes" >&2
+        return 1
+    fi
+}
+
+# Return 2 only for a clean checkout with a different origin.
 nvim_validate_checkout() {
     local config=$1 origin
 
@@ -16,11 +30,19 @@ nvim_validate_checkout() {
         log 'Neovim config has no origin remote.'
         return 1
     }
-    case "$origin" in
-    "$NVIM_CONFIG_REMOTE" | 'https://github.com/daniel-price/lazyvim') ;;
+    nvim_require_clean "$config" || return 1
+    case "${origin%.git}" in
+    "${NVIM_CONFIG_REMOTE%.git}" | git@github.com:daniel-price/lazyvim | ssh://git@github.com/daniel-price/lazyvim) ;;
     *)
-        log "Unexpected LazyVim origin: $origin"
-        return 1
+        status_warning "Unexpected LazyVim origin in $config"
+        case "$origin" in
+        git@github.com:* | https://github.com/* | ssh://git@github.com/*)
+            printf '  Current:  %q\n' "${origin%%[?#]*}" >&2
+            ;;
+        *) printf '  Current:  (hidden, inspect with git remote get-url origin)\n' >&2 ;;
+        esac
+        printf '  Expected: %s\n' "$NVIM_CONFIG_REMOTE" >&2
+        return 2
         ;;
     esac
 
@@ -29,16 +51,60 @@ nvim_validate_checkout() {
             log 'Neovim config must be on main.'
             return 1
         }
-    [[ -z "$(git -C "$config" status --porcelain --untracked-files=all)" ]] ||
-        {
-            log 'Neovim config has uncommitted changes.'
-            return 1
-        }
     [[ -f "$config/lazy-lock.json" ]] ||
         {
             log 'Neovim lazy-lock.json is missing.'
             return 1
         }
+}
+
+nvim_clone_checkout() {
+    run_step "Cloning Neovim configuration" git clone --branch main --single-branch "$NVIM_CONFIG_REMOTE" "$1" ||
+        {
+            report_error 'Could not clone the LazyVim configuration.'
+            return 1
+        }
+    nvim_validate_checkout "$1" || return 1
+}
+
+# Stage and validate the clone beside the original before switching directories.
+nvim_replace_checkout() (
+    local config=$1 backup
+    backup=$(mktemp -d "$config.backup-$(date +%Y%m%d-%H%M%S).XXXXXX") ||
+        {
+            report_error 'Could not create Neovim backup directory.'
+            return 1
+        }
+    trap 'rm -rf -- "$backup/new"; rmdir "$backup" 2>/dev/null || :' EXIT
+    nvim_clone_checkout "$backup/new" || return 1
+    nvim_require_clean "$config" || return 1
+    mv "$config" "$backup/nvim" ||
+        {
+            report_error 'Could not back up Neovim configuration.'
+            return 1
+        }
+    if ! mv "$backup/new" "$config"; then
+        report_error 'Could not install the new Neovim configuration.'
+        mv "$backup/nvim" "$config" || report_error "Restore the original manually from $backup/nvim."
+        return 1
+    fi
+    status_success "Previous Neovim configuration saved in $backup/nvim"
+)
+
+# Only bootstrap offers replacement. Return 2 when the user skips setup.
+nvim_prepare_checkout() {
+    local config=$1 result=0
+    if [[ ! -e "$config" && ! -L "$config" ]]; then
+        confirm "Clone the public LazyVim configuration into $config?" || return 2
+        mkdir -p "$(dirname "$config")" || return 1
+        nvim_clone_checkout "$config"
+        return $?
+    fi
+
+    nvim_validate_checkout "$config" || result=$?
+    [[ "$result" == 2 ]] || return "$result"
+    confirm "Back up $config and clone the expected repository?" || return 2
+    nvim_replace_checkout "$config"
 }
 
 # Caller validates the checkout first. Fetch failure is tolerable during

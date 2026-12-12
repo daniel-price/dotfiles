@@ -134,24 +134,20 @@ main() {
 
     # Keep Neovim separate from the dotfiles checkout.
     setup_nvim() {
-        local config="$HOME/.config/nvim"
+        local config="$HOME/.config/nvim" result=0
 
         if ! "$mise" -C / exec -- nvim --version >/dev/null 2>&1; then
             log 'Neovim is not installed; skipping its configuration.'
             return 0
         fi
 
-        if [[ ! -e "$config" ]]; then
-            if ! confirm "Clone the public LazyVim configuration into $config?"; then
-                log 'Neovim configuration clone declined.'
-                return 0
-            fi
-            mkdir -p "$HOME/.config" || return 1
-            run_step "Cloning Neovim configuration" git clone --branch main --single-branch "$NVIM_CONFIG_REMOTE" "$config" ||
-                { log 'Could not clone the LazyVim configuration.'; return 1; }
+        nvim_prepare_checkout "$config" || result=$?
+        if [[ "$result" == 2 ]]; then
+            nvim_status='skipped'
+            status_warning 'Neovim configuration skipped.'
+            return 0
         fi
-
-        nvim_validate_checkout "$config" || return 1
+        [[ "$result" == 0 ]] || return 1
         nvim_sync_checkout "$config" --allow-offline || return 1
 
         nvim_bootstrap_plugins "$mise" "$config" "$ROOT/src/lib" || return 1
