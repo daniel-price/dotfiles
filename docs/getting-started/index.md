@@ -67,9 +67,9 @@ to apply its pins again. Review each prompt. Do not use a separate worktree
 for this procedure: managed symlinks should continue pointing into the normal
 checkout.
 
-## Personal profiles
+## Profiles
 
-Run `,profiles` to select, update and activate personal profiles. Like bootstrap, it displays concise progress and confirmation prompts, retaining command output and installation previews in private `profiles-*` logs under `${XDG_STATE_HOME:-~/.local/state}/dotfiles/logs/`. Use `,profiles -v` or `,profiles --verbose` to see full command output. Review the preview in the log before approving installation or dotfile changes.
+Run `,profiles` to select, update and activate [profiles](../guides/mise-modules.md#discover-profiles). Like bootstrap, it displays concise progress and confirmation prompts, retaining command output and installation previews in private `profiles-*` logs under `${XDG_STATE_HOME:-~/.local/state}/dotfiles/logs/`. Use `,profiles -v` or `,profiles --verbose` to see full command output. Review the preview in the log before approving installation or dotfile changes.
 
 ## Neovim
 
