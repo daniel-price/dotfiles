@@ -67,7 +67,8 @@ printf '%s\n' "$2" > "$MOCK_ACCOUNT_SHELL"
                TEST_COMMON=str(COMMON), TEST_LIBRARY=str(LIBRARY))
     command = """source "$TEST_COMMON"
 source "$TEST_LIBRARY"
-offer_default_zsh "$TEST_PLATFORM" "$TEST_SHELLS"
+offer_default_zsh "$TEST_PLATFORM" "$TEST_SHELLS" || exit $?
+printf 'Login shell status: %s\\n' "$login_shell_status"
 """
 
     def run(*, answer=None, overrides=None):
@@ -87,20 +88,28 @@ offer_default_zsh "$TEST_PLATFORM" "$TEST_SHELLS"
             os.close(master)
             os.close(slave)
 
-    unattended = run()
+    # Quiet bootstrap must surface skipped login-shell setup, not just log it.
+    quiet_log = root / "bootstrap.log"
+    quiet = {"DOTFILES_LOG_FILE": str(quiet_log), "DOTFILES_VERBOSE": "false"}
+    unattended = run(overrides=quiet)
     assert unattended.returncode == 0 and "Declined" in unattended.stdout, unattended.stdout
+    assert "interactive terminal required" in unattended.stdout
+    assert "Login shell status: skipped" in unattended.stdout
+    assert "interactive terminal required" in quiet_log.read_text()
     assert state.read_text() == "/bin/bash\n" and log.read_text() == ""
 
     declined = run(answer=Deny())
     assert declined.returncode == 0 and "Declined" in declined.stdout, declined.stdout
     assert not log.read_text()
 
-    approved = run(answer=Confirm())
+    approved = run(answer=Confirm(), overrides=quiet)
     assert approved.returncode == 0 and "changed to" in approved.stdout, approved.stdout
+    assert "exec zsh -l" in approved.stdout
+    assert "Login shell status: ok" in approved.stdout
     assert state.read_text().strip() == str(zsh_path)
     assert log.read_text().strip() == f"-s {zsh_path}"
 
-    repeated = run()
+    repeated = run(overrides=quiet)
     assert repeated.returncode == 0 and "already the default" in repeated.stdout
     assert log.read_text().splitlines() == [f"-s {zsh_path}"]
 
@@ -116,12 +125,16 @@ offer_default_zsh "$TEST_PLATFORM" "$TEST_SHELLS"
     # must fail closed; no prompt or chsh action is allowed.
     state.write_text("/bin/bash\n")
     log.write_text("")
-    assert "HOME differs" in run(overrides={"HOME": str(other_home)}).stdout
+    isolated = run(overrides={"HOME": str(other_home)})
+    assert "HOME differs" in isolated.stdout
+    assert "Login shell status: not-applicable" in isolated.stdout
     assert "root" in run(overrides={"MOCK_UID": "0"}).stdout
     assert "could not read" in run(overrides={"MOCK_GETENT_FAIL": "1"}).stdout
     unlisted = root / "unlisted-shells"
     unlisted.write_text("/bin/bash\n")
-    assert "not an executable Zsh entry" in run(overrides={"TEST_SHELLS": str(unlisted)}).stdout
+    unregistered = run(overrides={**quiet, "TEST_SHELLS": str(unlisted)})
+    assert "not an executable Zsh entry" in unregistered.stdout
+    assert "Login shell status: skipped" in unregistered.stdout
     assert not log.read_text()
 
     failed = run(answer=Confirm(), overrides={"MOCK_CHSH_FAIL": "1"})

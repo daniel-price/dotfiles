@@ -12,6 +12,12 @@ bash ~/.dotfiles/src/bin/,bootstrap --no-update
 If mise is too old, bootstrap offers to update it to the pinned version without
 changing plugins. Declining stops setup. `--no-update` skips only the Git update.
 
+Bootstrap offers to set Zsh as your login shell if it is not already configured.
+Approve the change, then reconnect to SSH or run `exec zsh -l` to load Zsh.
+For remote provisioning, allocate a terminal with `ssh -t` so bootstrap can ask
+for approval. An unavailable or unregistered Zsh, or a skipped login-shell
+change, is shown explicitly in the bootstrap summary; rerun after resolving it.
+
 See the [generated tool and package inventory](../guides/tools.md#platform-packages)
 for the applications provisioned by bootstrap. Required package managers and
 sources must be available before installing the reviewed packages.
@@ -32,7 +38,7 @@ For an intentional tool version upgrade, change the pins in
 `,bootstrap`. To review an already checked-out revision without moving it,
 run `,bootstrap --no-update`.
 
-Use `,bootstrap -v` or `,bootstrap --verbose` to stream full command output. By default, bootstrap displays only task progress, ticks/crosses and interactive prompts. Confirmation prompts begin with `?`. Answered prompts are cleared on supported terminals: approvals give way to progress, while declines remain as a cross labelled `Declined`. Routine messages, package previews and subprocess diagnostics are written to private logs under `${XDG_STATE_HOME:-~/.local/state}/dotfiles/logs/`. After mise installs the pinned Gum version, eligible steps use a spinner that clears and becomes a tick or cross on the same line. Before Gum is installed (or if its renderer fails), the same steps use an animated Bash spinner. Non-TTY execution prints only completed statuses. Ctrl+C cancels the active step rather than triggering a renderer fallback. No shell restart is required. On Linux, sudo authenticates before the OS package installation spinner starts; expired authorisation fails rather than prompting behind the spinner. Homebrew and login-shell changes retain native authentication prompts. Secret-bearing commands must not use logged steps.
+Use `,bootstrap -v` or `,bootstrap --verbose` to stream full command output. By default, bootstrap displays only task progress, ticks/crosses and interactive prompts. Confirmation prompts begin with `?`. Answered prompts are cleared on supported terminals: approvals give way to progress, while declines remain as a cross labelled `Declined`. Routine messages, package previews and subprocess diagnostics are written to private logs under `${XDG_STATE_HOME:-~/.local/state}/dotfiles/logs/`. After mise installs the pinned Gum version, eligible steps use a spinner that clears and becomes a tick or cross on the same line. Before Gum is installed (or if its renderer fails), the same steps use an animated Bash spinner. Non-TTY execution prints only completed statuses. Ctrl+C cancels the active step rather than triggering a renderer fallback. Provisioning itself needs no shell restart; a changed login shell takes effect in a new session. On Linux, sudo authenticates before the OS package installation spinner starts; expired authorisation fails rather than prompting behind the spinner. Homebrew and login-shell changes retain native authentication prompts. Secret-bearing commands must not use logged steps.
 
 ## Restore configuration after bootstrap
 
