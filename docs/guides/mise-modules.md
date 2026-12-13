@@ -1,49 +1,50 @@
 # Mise modules
 
-Select modules in `~/.config/mise/miserc.local.toml`:
+Run `,bootstrap` to link the shared module configurations. Then run `,profiles`,
+select your profiles and approve the missing environments. Review the package
+and tool previews before installation. Run `exec zsh` after changes.
 
-| Machine | Contents |
+## Declare dependencies
+
+Place an optional `modules.json` beside the profile's `mise.<name>.toml`.
+Use a single array of module names. Examples follow.
+
+| Profile | modules.json |
 | --- | --- |
-| Work | `env = ["work"]` |
-| Personal | `env = ["personal", "opencode"]` |
-| Home server | `env = ["home-server", "opencode"]` |
+| Personal | `["aws", "opencode"]` |
+| Work | `["aws"]` |
+| Home server | `["opencode"]` |
 
-Only `opencode` has a public optional module. It exposes the `,opencode` sandbox launcher, not native OpenCode.
+The picker adds each module once, including for previously enabled profiles.
+Declining the combined prompt leaves that profile's environment selection unchanged.
+Removing a profile keeps modules available to other profiles. To disable an unused
+module, remove its name from `env` in `~/.config/mise/miserc.local.toml` and restart
+Zsh. Installed tools and packages remain on disk.
 
-```sh
-mise config
-mise ls --current
-mise bootstrap --dry-run
-mise bootstrap
-```
+## Available modules
 
-## Private modules
-
-Example machine-local configuration:
-
-```toml
-# ~/.config/mise/config.work.local.toml
-[bootstrap.repos]
-"~/src/approved-work-scripts" = { url = "git@github.com:APPROVED-OWNER/APPROVED-REPO.git", ref = "main" }
-
-[env]
-_.path = ["~/src/approved-work-scripts/bin"]
-```
+- [OpenCode](opencode.md) exposes the Linux sandbox launcher `,opencode`.
+- AWS provides AWS CLI v2 and the Session Manager plugin. macOS uses the Homebrew
+  cask. On Debian-based Linux the picker separately offers to verify and install
+  the [signed AWS package](https://docs.aws.amazon.com/systems-manager/latest/userguide/install-plugin-linux-verify-signature.html).
+  Keep credentials outside Git. Choose the account and region through your usual
+  AWS configuration.
 
 ```sh
-mise bootstrap repos apply --dry-run
-mise bootstrap repos apply
+aws --version
+session-manager-plugin --version
+,lambda-logs exact-function-name
+,download-layer trusted-layer 3 ./new-directory
 ```
 
-Use authorised repositories only. Private module integration is pending validation. Removing an environment from the selection does not uninstall its resources.
-
-[Mise documentation](https://mise.jdx.dev/bootstrap/modules.html)
+The log command follows the default Lambda log group. The layer command extracts
+a trusted archive into a new directory and refuses existing destinations.
 
 ## Discover profiles
 
 Run `,profiles` after `gh auth login`. The picker lists non-archived repositories
 you own named `.dotfiles-profile-<name>`, including private repos. Use lowercase
-letters and digits separated by single hyphens. The built-in `opencode` name is reserved.
+letters and digits separated by single hyphens. The names `opencode` and `aws` are reserved.
 
 For example, `.dotfiles-profile-work` must contain `mise.work.toml` at its root.
 Selecting it clones the repo into `~/.config/mise/conf.d/work` and offers to

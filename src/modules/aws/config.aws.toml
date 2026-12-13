@@ -1,0 +1,10 @@
+[tools]
+aws-cli = "2.42.1"
+
+[bootstrap.packages]
+"brew-cask:session-manager-plugin" = { os = "macos" }
+"apt:unzip" = { os = "linux" }
+"apt:gnupg" = { os = "linux" }
+
+[env]
+_.path = ["~/.dotfiles/src/modules/aws/bin"]

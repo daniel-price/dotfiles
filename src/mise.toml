@@ -28,6 +28,7 @@ ghostty = { ppa = "mkasberg/ghostty-ubuntu" }
 # targets are never force-overwritten; an existing user config is a conflict.
 "~/.config/mise/config.toml" = { source = "home/.config/mise/config.toml", mode = "symlink" }
 "~/.config/mise/base-tools.toml" = { source = "home/.config/mise/base-tools.toml", mode = "symlink" }
+"~/.config/mise/config.aws.toml" = { source = "modules/aws/config.aws.toml", mode = "symlink" }
 "~/.config/mise/config.opencode.toml" = { source = "modules/opencode/config.opencode.toml", mode = "symlink" }
 "~/.zshrc" = { source = "home/.zshrc", mode = "symlink" }
 "~/.config/git/config" = { source = "home/.config/git/config", mode = "symlink" }
