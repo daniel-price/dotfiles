@@ -147,8 +147,9 @@ JSON
     validate_checkout() { return 0; }
     update_profile() { return 1; }
     confirm() { touch "$BATS_TEST_TMPDIR/prompted"; return 1; }
+    edit_environment "$rc" add personal
     mise() { touch "$BATS_TEST_TMPDIR/mise-called"; return 1; }
-    reconcile_selected_profile owner/.dotfiles-profile-personal personal "$target" "$target/mise.personal.toml" "$rc" '["personal"]'
+    reconcile_selected_profile owner/.dotfiles-profile-personal personal "$target" "$target/mise.personal.toml" "$rc"
     [ "$changed" = false ]
     [ "$pending" = false ]
     [ ! -e "$BATS_TEST_TMPDIR/prompted" ]
@@ -164,7 +165,7 @@ JSON
     update_profile() { return 1; }
     confirm() { printf '%s\n' "$1" >>"$BATS_TEST_TMPDIR/prompts"; return 1; }
     run_step() { return 1; }
-    reconcile_selected_profile owner/.dotfiles-profile-personal personal "$target" "$target/mise.personal.toml" "$rc" '[]'
+    reconcile_selected_profile owner/.dotfiles-profile-personal personal "$target" "$target/mise.personal.toml" "$rc"
     [ "$changed" = false ]
     [ "$pending" = true ]
     [ ! -e "$rc" ]
@@ -249,6 +250,7 @@ JSON
 [
   {"owner":{"login":"owner"},"archived":false,"name":".dotfiles-profile-home-server"},
   {"owner":{"login":"owner"},"archived":false,"name":".dotfiles-profile-work"},
+  {"owner":{"login":"owner"},"archived":false,"name":".dotfiles-profile-aws"},
   {"owner":{"login":"owner"},"archived":false,"name":".dotfiles-profile-opencode"},
   {"owner":{"login":"owner"},"archived":false,"name":".dotfiles-profile-bad--name"},
   {"owner":{"login":"owner"},"archived":false,"name":"unrelated-repo"}
@@ -264,4 +266,115 @@ JSON
     enabled_profile "$(edit_environment "$rc" read)" work
     edit_environment "$rc" remove work
     [ "$(edit_environment "$rc" read)" = '["personal","opencode"]' ]
+}
+
+module_fixture() {
+    local module
+    for module in aws opencode; do
+        ln -s "$ROOT/src/modules/$module/config.$module.toml" "$BATS_TEST_TMPDIR/config.$module.toml"
+    done
+    run_step() { shift; "$@"; }
+}
+
+@test "existing profiles gain missing modules once and keep shared and manual choices" {
+    module_fixture
+    local changed=false pending=false
+    confirm() { echo "$1" >>"$BATS_TEST_TMPDIR/prompts"; }
+    echo 'env = ["manual","personal"] # keep' >"$rc"
+    echo '["opencode","aws","aws"]' >"$BATS_TEST_TMPDIR/modules.json"
+    enable_profile "$BATS_TEST_TMPDIR" personal "$rc"
+    enable_profile "$BATS_TEST_TMPDIR" personal "$rc"
+    echo '["aws"]' >"$BATS_TEST_TMPDIR/modules.json"
+    enable_profile "$BATS_TEST_TMPDIR" work "$rc"
+    [ "$(wc -l <"$BATS_TEST_TMPDIR/prompts" | tr -d ' ')" = 2 ]
+    [ "$(edit_environment "$rc" read)" = '["manual","personal","aws","opencode","work"]' ]
+    edit_environment "$rc" remove personal
+    [ "$(edit_environment "$rc" read)" = '["manual","aws","opencode","work"]' ]
+    grep -q '# keep' "$rc"
+}
+
+@test "declining dependencies leaves profile and modules disabled" {
+    module_fixture
+    local pending=false
+    confirm() { return 1; }
+    echo '["opencode"]' >"$BATS_TEST_TMPDIR/modules.json"
+    enable_profile "$BATS_TEST_TMPDIR" home-server "$rc"
+    [ "$pending" = true ]
+    [ ! -e "$rc" ]
+}
+
+@test "reject unknown, malformed, linked or unprovisioned dependencies before writing" {
+    confirm() { return 0; }
+    run_step() { shift; "$@"; }
+    for value in '["../x"]' '["aws"] []' '{}' '["aws",1]' '["aws"]' ''; do
+        echo "$value" >"$BATS_TEST_TMPDIR/modules.json"
+        run enable_profile "$BATS_TEST_TMPDIR" work "$rc"
+        [ "$status" -ne 0 ]
+        [ ! -e "$rc" ]
+    done
+    ln -sf "$rc" "$BATS_TEST_TMPDIR/modules.json"
+    run profile_modules "$BATS_TEST_TMPDIR"
+    [ "$status" -ne 0 ]
+}
+
+sample_module() {
+    ROOT="$BATS_TEST_TMPDIR/base"
+    sample="$ROOT/src/modules/sample-tool"
+    mkdir -p "$sample" "$ROOT/src/modules/helper"
+    touch "$sample/config.sample-tool.toml" "$ROOT/src/modules/helper/mise.toml"
+    ln -s "$sample/config.sample-tool.toml" "$BATS_TEST_TMPDIR/config.sample-tool.toml"
+    printf '%s\n' '#!/usr/bin/env bash' 'echo ran >>"$BATS_TEST_TMPDIR/runs"' 'exit "${TEST_STATUS:-0}"' >"$sample/install.sh"
+    chmod +x "$sample/install.sh"
+}
+
+@test "a new module reserves its name, resolves dependencies and installs once" {
+    sample_module
+    local pending=false changed=false
+    [ "$(available_modules)" = '["sample-tool"]' ]
+    run profile_repositories owner <<'JSON'
+[
+  {"owner":{"login":"owner"},"archived":false,"name":".dotfiles-profile-sample-tool"},
+  {"owner":{"login":"owner"},"archived":false,"name":".dotfiles-profile-other"}
+]
+JSON
+    [ "$status" -eq 0 ]
+    [ "$output" = owner/.dotfiles-profile-other ]
+    confirm() { return 0; }
+    run_step() { shift; "$@"; }
+    echo '["sample-tool"]' >"$BATS_TEST_TMPDIR/modules.json"
+    enable_profile "$BATS_TEST_TMPDIR" first "$rc"
+    enable_profile "$BATS_TEST_TMPDIR" second "$rc"
+    [ "$(edit_environment "$rc" read)" = '["first","sample-tool","second"]' ]
+    run_module_installers "$rc" '["first"]'
+    [ ! -e "$BATS_TEST_TMPDIR/runs" ]
+    changed=false
+    TEST_STATUS=10 run_module_installers "$rc" "$(edit_environment "$rc" read)"
+    [ "$changed" = true ]
+    [ "$(cat "$BATS_TEST_TMPDIR/runs")" = ran ]
+}
+
+@test "module installers handle no-op, decline and failure separately" {
+    sample_module
+    local pending=false changed=false
+    run_module_installers "$rc" '["sample-tool"]'
+    [ "$changed" = false ]
+    [ "$pending" = false ]
+    TEST_STATUS=20 run_module_installers "$rc" '["sample-tool"]'
+    [ "$pending" = true ]
+    export TEST_STATUS=7
+    run run_module_installers "$rc" '["sample-tool"]'
+    [ "$status" -ne 0 ]
+    [[ "$output" == *"sample-tool (exit 7)"* ]]
+}
+
+@test "discovery and installer dispatch reject symlinks outside Base" {
+    sample_module
+    mv "$sample/install.sh" "$BATS_TEST_TMPDIR/foreign"
+    ln -s "$BATS_TEST_TMPDIR/foreign" "$sample/install.sh"
+    run run_module_installers "$rc" '["sample-tool"]'
+    [ "$status" -ne 0 ]
+    [ ! -e "$BATS_TEST_TMPDIR/runs" ]
+    mv "$sample" "$BATS_TEST_TMPDIR/external"
+    ln -s "$BATS_TEST_TMPDIR/external" "$sample"
+    [ "$(available_modules)" = '[]' ]
 }

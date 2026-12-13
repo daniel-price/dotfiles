@@ -1,0 +1,29 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+ROOT=$(git -C "$(dirname "${BASH_SOURCE[0]}")" rev-parse --show-toplevel)
+# shellcheck source=src/lib/common.sh
+source "$ROOT/src/lib/common.sh"
+
+main() {
+    if [[ $# != 3 || ! $1 =~ ^[a-zA-Z0-9_-]+$ || ! $2 =~ ^[1-9][0-9]*$ || -z $3 ]]; then
+        echo 'Usage: ,download-layer NAME VERSION NEW_DIRECTORY' >&2
+        exit 2
+    fi
+    dest=$3
+    [[ $dest = /* ]] || dest="./$dest"
+    if [[ -e $dest || -L $dest ]]; then
+        echo 'Choose a new output directory.' >&2
+        exit 1
+    fi
+    umask 077
+    tmp=$(mktemp -d) || die 'Cannot create staging directory.'
+    trap 'rm -rf -- "$tmp"' EXIT
+    url=$(aws lambda get-layer-version --layer-name "$1" --version-number "$2" --query Content.Location --output text)
+    [[ $url == https://* && $url != *[[:cntrl:]]* && $url != *'"'* && $url != *\\* ]] || die 'Invalid layer URL.'
+    curl --fail --silent --show-error --proto '=https' --output "$tmp/layer.zip" --config <(printf 'url = "%s"\n' "$url")
+    mkdir "$dest" || die "Cannot create $dest"
+    unzip -n "$tmp/layer.zip" -d "$dest"
+}
+
+main "$@"

@@ -40,6 +40,9 @@ edit_environment() {
     add)
         updated=$(jq -c --arg name "$name" 'if index($name) == null then . + [$name] else . end' <<<"$env") || return 1
         ;;
+    add-list)
+        updated=$(jq -c --argjson extra "$name" '. + ($extra - .)' <<<"$env") || return 1
+        ;;
     remove)
         updated=$(jq -c --arg name "$name" 'map(select(. != $name))' <<<"$env") || return 1
         ;;
@@ -134,7 +137,7 @@ remove_profile() {
     fi
     if [[ -n "$targets" ]]; then
         while IFS= read -r target; do
-            if [[ "$target" == "~/"* ]]; then
+            if [[ "$target" == \~/* ]]; then
                 target="$HOME/${target:2}"
             fi
             paths+=("$target")
@@ -200,6 +203,7 @@ reconcile_profile_artifacts() {
         preview=$(capture_profile_preview mise -C / bootstrap packages apply --dry-run) || die 'OS package preview failed.'
         printf '→ Missing profile OS packages (full plan: %s)\n' "$DOTFILES_LOG_FILE"
         if confirm 'Install previewed OS packages and configure required package sources?'; then
+            # shellcheck disable=SC2119 # Always detect the running host.
             platform=$(detect_os) || die 'Unsupported OS package platform.'
             install_reviewed_packages "$platform" mise || die 'OS package installation failed.'
             changed=true
@@ -229,10 +233,83 @@ reconcile_profile_artifacts() {
     fi
 }
 
+# Only Base directories with a matching mise configuration are modules.
+# Package-only helpers with a plain mise.toml are not selectable environments.
+available_modules() {
+    local dir name config
+    for dir in "$ROOT"/src/modules/*; do
+        [[ -d "$dir" && ! -L "$dir" ]] || continue
+        name=${dir##*/}
+        [[ "$name" =~ ^[a-z0-9]+(-[a-z0-9]+)*$ ]] || continue
+        config="$dir/config.$name.toml"
+        [[ -f "$config" && ! -L "$config" ]] || continue
+        printf '%s\n' "$name"
+    done | jq -Rnc '[inputs]'
+}
+
+require_module_link() {
+    local config_dir=$1 module=$2
+    [[ "$config_dir/config.$module.toml" -ef "$ROOT/src/modules/$module/config.$module.toml" ]] ||
+        die "Missing or conflicting $module module. Run ,bootstrap and review config.$module.toml."
+}
+
+# Hooks inherit the terminal for their own prompts. Run each enabled module
+# once regardless of how many profiles requested it.
+run_module_installers() {
+    local rc=$1 active=$2 available module hook status
+    available=$(available_modules) || die 'Could not discover modules.'
+    for module in $(jq -r --argjson active "$active" '.[] | select(. as $m | $active | index($m))' <<<"$available"); do
+        hook="$ROOT/src/modules/$module/install.sh"
+        [[ -e "$hook" || -L "$hook" ]] || continue
+        [[ -f "$hook" && -x "$hook" && ! -L "$hook" ]] || die "Invalid installer for $module."
+        require_module_link "${rc%/*}" "$module"
+        status=0
+        "$hook" || status=$?
+        case "$status" in
+        0) ;;
+        10) changed=true ;;
+        20) pending=true ;;
+        *) die "Module installation failed for $module (exit $status)." ;;
+        esac
+    done
+}
+
+# Profiles declare data only. Only reviewed Base environments can be requested.
+profile_modules() {
+    local file=$1/modules.json available
+    [[ -e "$file" || -L "$file" ]] || { printf '[]\n'; return; }
+    [[ -f "$file" && ! -L "$file" ]] || return 1
+    available=$(available_modules) || return 1
+    jq -cse --argjson available "$available" '
+        if length != 1 or (.[0] | type != "array") then error("Expected one array of module names")
+        elif (.[0] - $available | length) > 0 then error("Unknown module. Available modules: " + ($available | join(", ")))
+        else .[0] | unique end
+    ' "$file"
+}
+
+enable_profile() {
+    local target=$1 name=$2 rc=$3 modules enabled missing module label
+    modules=$(profile_modules "$target") || die "Invalid module dependencies: $target/modules.json"
+    enabled=$(edit_environment "$rc" read) || die 'Could not read current environments.'
+    missing=$(jq -cr --arg name "$name" --argjson active "$enabled" '([$name] + .) - $active' <<<"$modules") ||
+        die 'Could not resolve profile modules.'
+    for module in $(jq -r '.[]' <<<"$modules"); do
+        require_module_link "${rc%/*}" "$module"
+    done
+    [[ "$missing" != '[]' ]] || return 0
+    label=$(jq -r 'join(", ")' <<<"$missing")
+    confirm "Add $label to $rc for $name, preserving existing environments (mise may execute profile code)?" || {
+        pending=true
+        return 0
+    }
+    run_step "Selecting $label" edit_environment "$rc" add-list "$missing" || die 'Could not update selection.'
+    changed=true
+}
+
 # Global mise configuration is implicitly trusted. Consent is requested at
 # clone, update and enable time; a separate mise trust prompt adds no protection.
 reconcile_selected_profile() {
-    local repo=$1 name=$2 target=$3 manifest=$4 rc=$5 enabled=$6
+    local repo=$1 name=$2 target=$3 manifest=$4 rc=$5
     if [[ -e "$target" || -L "$target" ]]; then
         validate_checkout "$target" "$repo"
         if update_profile "$target" "$name"; then
@@ -248,23 +325,19 @@ reconcile_selected_profile() {
         changed=true
     fi
     [[ -f "$manifest" && ! -L "$manifest" ]] || die "Expected regular profile manifest: $manifest"
-    if ! enabled_profile "$enabled" "$name"; then
-        confirm "Add $name to $rc, preserving existing environments (mise may execute profile code)?" || {
-            pending=true
-            return 0
-        }
-        run_step "Selecting profile $name" edit_environment "$rc" add "$name" || die 'Could not update selection.'
-        changed=true
-    fi
+    enable_profile "$target" "$name" "$rc"
 }
 
-# Read paginated GitHub responses. The built-in OpenCode environment is
+# Read paginated GitHub responses. The built-in module environments are
 # managed separately and must never be treated as a profile checkout.
 profile_repositories() {
-    jq -r --arg owner "$1" '
+    local available
+    available=$(available_modules) || return 1
+    jq -r --arg owner "$1" --argjson available "$available" '
         .[] | select(.archived == false and .owner.login == $owner)
         | select(.name | test("^\\.dotfiles-profile-[a-z0-9]+(-[a-z0-9]+)*$"))
-        | select(.name != ".dotfiles-profile-opencode")
+        | (.name | ltrimstr(".dotfiles-profile-")) as $name
+        | select($available | index($name) == null)
         | $owner + "/" + .name
     ' | LC_ALL=C sort -u
 }
@@ -365,11 +438,15 @@ main() {
         name="${repo#*/.dotfiles-profile-}"
         target="$config_dir/conf.d/$name"
         manifest="$target/mise.$name.toml"
-        reconcile_selected_profile "$repo" "$name" "$target" "$manifest" "$rc" "$enabled"
+        reconcile_selected_profile "$repo" "$name" "$target" "$manifest" "$rc"
     done 3<<<"$selected"
     [[ "$changed" == true || -n "$selected" ]] || return 0
 
     reconcile_profile_artifacts
+    enabled=$(edit_environment "$rc" read) || die 'Could not read current environments.'
+    if [[ -n "$selected" ]]; then
+        run_module_installers "$rc" "$enabled"
+    fi
     if [[ "$changed" == true ]]; then
         status_line 32 1 '✓ Profile changes saved. Run exec zsh to activate.'
     elif [[ "$pending" == false ]]; then
