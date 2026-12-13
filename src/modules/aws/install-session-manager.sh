@@ -22,7 +22,7 @@ main() {
     package="$scratch/session-manager-plugin.deb"
     curl -fsS "$base" -o "$package" || die 'Session Manager download failed.'
     curl -fsS "$base.sig" -o "$package.sig" || die 'Session Manager signature unavailable.'
-    gpg --batch --homedir "$scratch" --dearmor -o "$scratch/aws.gpg" "$ROOT/src/modules/aws/signer.asc" || die 'Cannot load AWS signing key.'
+    gpg --batch --homedir "$scratch" --dearmor -o "$scratch/aws.gpg" "$ROOT/src/modules/aws/aws-session-manager-public-key.asc" || die 'Cannot load AWS signing key.'
     gpg --batch --homedir "$scratch" --no-default-keyring --keyring "$scratch/aws.gpg" --verify "$package.sig" "$package" || die 'Invalid Session Manager signature.'
     sudo apt install "$package" || die 'Session Manager installation failed.'
 }

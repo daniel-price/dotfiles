@@ -49,3 +49,22 @@ SCRIPT
     [[ "$output" == *"Invalid Session Manager signature"* ]]
     [ ! -e installed ]
 }
+
+@test "AWS signing key contains exactly the reviewed public key" {
+    local key="$aws_dir/aws-session-manager-public-key.asc"
+    # Pin the entire file too. GnuPG can ignore data after an armour block.
+    local digest
+    digest=$(python3 -c 'import hashlib, sys; print(hashlib.sha256(sys.stdin.buffer.read()).hexdigest())' <"$key")
+    [ "$digest" = a3f416fb990bc804b8f92ec3d1beaf43c635d86b20fcc69a94055a59112591b4 ]
+    [ "$(head -n 1 "$key")" = "-----BEGIN PGP PUBLIC KEY BLOCK-----" ]
+}
+
+@test "Linux Session Manager key matches the AWS fingerprint and has no secret keys" {
+    [[ $(uname -s) == Linux ]] || skip "Linux installer only"
+    local key="$aws_dir/aws-session-manager-public-key.asc"
+    local records
+    mkdir -m 700 gnupg
+    records=$(gpg --no-options --batch --homedir "$PWD/gnupg" --with-colons --show-keys "$key")
+    [ "$(awk -F: '$1 == "fpr" {print $10}' <<<"$records")" = 7959637124CE093AD501D47A2C4D4AFF6F6757EE ]
+    [ "$(awk -F: '$1 ~ /^(pub|sub|sec|ssb)$/ {print $1}' <<<"$records")" = pub ]
+}
