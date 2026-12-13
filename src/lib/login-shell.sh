@@ -110,6 +110,8 @@ offer_default_zsh() {
     updated_shell=${updated_record#*$'\n'}
     [[ "$updated_shell" == "$target" ]] ||
         die "chsh returned successfully but account login shell is $updated_shell, not $target."
+    # Read by the bootstrap summary after this sourced function returns.
+    # shellcheck disable=SC2034
     login_shell_status='ok'
     log "Default login shell changed to $target. Reconnect or run exec zsh -l." >/dev/null
     status_success "Default login shell changed to $target. Reconnect or run exec zsh -l."
