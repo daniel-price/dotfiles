@@ -10,10 +10,19 @@ Requires Git, Bash and curl.
 
 ```sh
 git clone https://github.com/daniel-price/dotfiles.git ~/.dotfiles
-bash ~/.dotfiles/src/bin/,bootstrap --no-update
+bash ~/.dotfiles/src/bin/,dotfiles bootstrap --no-update
 ```
 
-Update an existing installation: `,bootstrap`.
+## Manage the installation
+
+| Command | Purpose |
+| --- | --- |
+| `,dotfiles bootstrap` | Update and provision Base |
+| `,dotfiles profiles` | Select GitHub profiles and their dependencies |
+| `,dotfiles modules` | Enable individual modules without a profile |
+| `,dotfiles cleanup` | Preview an installation reset |
+
+For an older installation, follow the [one-time upgrade](docs/getting-started/index.md#one-time-upgrade).
 
 ## Development
 

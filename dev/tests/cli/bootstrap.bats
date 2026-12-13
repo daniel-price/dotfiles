@@ -1,25 +1,25 @@
 #!/usr/bin/env bats
 
 setup() {
-  BOOTSTRAP="$BATS_TEST_DIRNAME/../../../src/bin/,bootstrap"
+  BOOTSTRAP="$BATS_TEST_DIRNAME/../../../src/bin/,dotfiles"
 }
 
 @test "bootstrap help is available without provisioning" {
   for flag in -h --help; do
-    run "$BOOTSTRAP" "$flag"
+    run "$BOOTSTRAP" bootstrap "$flag"
     [ "$status" -eq 0 ]
-    [[ "$output" == *'Usage: ,bootstrap'* ]]
+    [[ "$output" == *'Usage: ,dotfiles bootstrap'* ]]
   done
 }
 
 @test "bootstrap rejects unexpected options" {
-  run "$BOOTSTRAP" --unknown
+  run "$BOOTSTRAP" bootstrap --unknown
   [ "$status" -ne 0 ]
   [[ "$output" == *'Unknown argument'* ]]
 }
 
 @test "bootstrap rejects extra help arguments" {
-  run "$BOOTSTRAP" --help extra
+  run "$BOOTSTRAP" bootstrap --help extra
   [ "$status" -ne 0 ]
   [[ "$output" == *'Unexpected extra argument'* ]]
 }
@@ -38,7 +38,7 @@ setup() {
 }
 
 @test "profiles help documents verbose mode" {
-  run "$BATS_TEST_DIRNAME/../../../src/bin/,profiles" --help
+  run "$BATS_TEST_DIRNAME/../../../src/bin/,dotfiles" profiles --help
   [ "$status" -eq 0 ]
   [[ "$output" == *'--verbose'* ]]
 }
@@ -57,4 +57,17 @@ setup() {
   [ "$status" -eq 0 ]
   [[ "$output" == *"✓ Updating profile personal"* ]]
   [[ "$output" != *routine-output* ]]
+}
+
+@test "dotfiles exposes four management commands without old launchers" {
+    run "$BOOTSTRAP" --help
+    [ "$status" -eq 0 ]
+    for name in bootstrap profiles modules cleanup; do
+        [ ! -e "${BOOTSTRAP%/*}/,$name" ]
+        run "$BOOTSTRAP" "$name" --help
+        [ "$status" -eq 0 ]
+        [[ "$output" == "Usage: ,dotfiles $name "* ]]
+    done
+    run "$BOOTSTRAP" ../cleanup
+    [ "$status" -eq 2 ]
 }

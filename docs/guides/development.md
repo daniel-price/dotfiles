@@ -33,7 +33,7 @@ password, use `dotfiles` (a disposable test credential).
 Inside the container:
 
 ```sh
-bash src/bin/,bootstrap --no-update
+bash src/bin/,dotfiles bootstrap --no-update
 zsh -l
 ```
 

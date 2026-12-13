@@ -11,7 +11,7 @@ from pathlib import Path
 from confirmations import Confirm, Deny, communicate_confirmations
 
 ROOT = Path(__file__).resolve().parents[2]
-SCRIPT = ROOT / "src/bin" / ",bootstrap"
+SCRIPT = ROOT / "src/bin" / ",dotfiles"
 
 
 def supported():
@@ -238,13 +238,13 @@ esac
     def run(*answers):
         prior_logs = set(log_dir.glob("bootstrap-*"))
         if not answers:
-            result = subprocess.run(["bash", str(SCRIPT), "--no-update"], cwd=base, env=env,
+            result = subprocess.run(["bash", str(SCRIPT), "bootstrap", "--no-update"], cwd=base, env=env,
                                     stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                                     stderr=subprocess.STDOUT, text=True, check=False)
         else:
             master, slave = pty.openpty()
             try:
-                proc = subprocess.Popen(["bash", str(SCRIPT), "--no-update"], cwd=base, env=env,
+                proc = subprocess.Popen(["bash", str(SCRIPT), "bootstrap", "--no-update"], cwd=base, env=env,
                                         stdin=slave, stdout=subprocess.PIPE,
                                         stderr=subprocess.STDOUT)
                 out = communicate_confirmations(proc, master, slave, *answers, timeout=20)

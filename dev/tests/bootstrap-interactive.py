@@ -10,7 +10,7 @@ from pathlib import Path
 from confirmations import Confirm, Deny, communicate_confirmations
 
 ROOT = Path(__file__).resolve().parents[2]
-SCRIPT = ROOT / "src/bin" / ",bootstrap"
+SCRIPT = ROOT / "src/bin" / ",dotfiles"
 
 
 def supported_host():
@@ -92,7 +92,7 @@ printf '%s  %s\n' "$MOCK_SHA256" "$file"
         master, slave = pty.openpty()
         try:
             process = subprocess.Popen(
-                ["bash", str(SCRIPT), "--no-update"], cwd=temp, env=env, stdin=slave,
+                ["bash", str(SCRIPT), "bootstrap", "--no-update"], cwd=temp, env=env, stdin=slave,
                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
             out = communicate_confirmations(process, master, slave, *answers, timeout=20)
             return process.returncode, out
@@ -119,7 +119,7 @@ printf '%s  %s\n' "$MOCK_SHA256" "$file"
     assert "installer:v2026.11.9:" in log.read_text(), log.read_text()
     before = log.read_text()
     prior_logs = set(log_dir.iterdir())
-    repeated = subprocess.run(["bash", str(SCRIPT), "--no-update"], cwd=temp, env=env,
+    repeated = subprocess.run(["bash", str(SCRIPT), "bootstrap", "--no-update"], cwd=temp, env=env,
                               stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                               stderr=subprocess.STDOUT, text=True)
     assert repeated.returncode == 0, repeated.stdout
@@ -143,7 +143,7 @@ elif [ ! -f "$HOME/updated" ]; then
 fi
 """)
     target.chmod(0o755)
-    old = subprocess.run(["bash", str(SCRIPT), "--no-update"], cwd=temp, env=env,
+    old = subprocess.run(["bash", str(SCRIPT), "bootstrap", "--no-update"], cwd=temp, env=env,
                          stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                          stderr=subprocess.STDOUT, text=True)
     assert old.returncode != 0 and "2026.11.9 or newer" in old.stdout, old.stdout

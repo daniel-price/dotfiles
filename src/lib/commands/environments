@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Discover and reconcile explicitly selected mise profiles.
+# Manage mise profiles and standalone modules.
 set -euo pipefail
 
 ROOT=$(git -C "$(dirname "${BASH_SOURCE[0]}")" rev-parse --show-toplevel)
@@ -201,7 +201,7 @@ reconcile_profile_artifacts() {
         status_line 32 1 '✓ All OS packages are installed'
     elif ((status == 1)); then
         preview=$(capture_profile_preview mise -C / bootstrap packages apply --dry-run) || die 'OS package preview failed.'
-        printf '→ Missing profile OS packages (full plan: %s)\n' "$DOTFILES_LOG_FILE"
+        printf '→ Missing OS packages (full plan: %s)\n' "$DOTFILES_LOG_FILE"
         if confirm 'Install previewed OS packages and configure required package sources?'; then
             # shellcheck disable=SC2119 # Always detect the running host.
             platform=$(detect_os) || die 'Unsupported OS package platform.'
@@ -250,7 +250,7 @@ available_modules() {
 require_module_link() {
     local config_dir=$1 module=$2
     [[ "$config_dir/config.$module.toml" -ef "$ROOT/src/modules/$module/config.$module.toml" ]] ||
-        die "Missing or conflicting $module module. Run ,bootstrap and review config.$module.toml."
+        die "Missing or conflicting $module module. Run ,dotfiles bootstrap and review config.$module.toml."
 }
 
 # Hooks inherit the terminal for their own prompts. Run each enabled module
@@ -342,15 +342,94 @@ profile_repositories() {
     ' | LC_ALL=C sort -u
 }
 
+# Read only local dependency data. An offline worker needs no GitHub account.
+required_modules() {
+    local config_dir=$1 active=$2 name target deps required='[]'
+    for name in $(jq -r '.[]' <<<"$active"); do
+        target="$config_dir/conf.d/$name"
+        [[ -e "$target" || -L "$target" ]] || continue
+        [[ -d "$target" && ! -L "$target" ]] || die "Invalid profile directory: $target"
+        deps=$(profile_modules "$target") || die "Invalid module dependencies: $target/modules.json"
+        required=$(jq -c --argjson deps "$deps" '. + $deps | unique' <<<"$required") || return 1
+    done
+    printf '%s\n' "$required"
+}
+
+select_modules() {
+    local rc=$1 enabled=$2 available required optional preselected selected desired module action
+    local -a args=(--no-limit --header 'Select optional modules (space to toggle, enter to confirm)')
+    available=$(available_modules) || die 'Could not discover modules.'
+    required=$(required_modules "${rc%/*}" "$enabled") || die 'Could not resolve profile dependencies.'
+    optional=$(jq -r --argjson required "$required" '. - $required | .[]' <<<"$available")
+    if [[ "$required" != '[]' ]]; then
+        printf 'Required by enabled profiles (locked): %s\n' "$(jq -r 'join(", ")' <<<"$required")"
+    fi
+    selected=''
+    if [[ -n "$optional" ]]; then
+        preselected=$(jq -Rnr --argjson enabled "$enabled" '[inputs | select(. as $m | $enabled | index($m))] | join(",")' <<<"$optional")
+        if [[ -n "$preselected" ]]; then
+            args+=(--selected "$preselected")
+        fi
+        selected=$(gum choose "${args[@]}" <<<"$optional") || return 0
+    fi
+    desired=$(jq -Rnc --argjson required "$required" --argjson available "$available" '
+        [inputs | select(length > 0)] + $required | unique
+        | if (. - $available | length) == 0 then . else error("Unknown module") end
+    ' <<<"$selected") || die 'Invalid module selection.'
+    for module in $(jq -r '.[]' <<<"$desired"); do
+        require_module_link "${rc%/*}" "$module"
+    done
+    for module in $(jq -r '.[]' <<<"$available"); do
+        if enabled_profile "$desired" "$module"; then
+            enabled_profile "$enabled" "$module" && continue
+            action=Enable
+        else
+            enabled_profile "$enabled" "$module" || continue
+            action=Disable
+        fi
+        if ! confirm "$action module $module?"; then
+            pending=true
+            continue
+        fi
+        if [[ "$action" == Enable ]]; then
+            edit_environment "$rc" add "$module" || die "Could not enable $module."
+        else
+            edit_environment "$rc" remove "$module" || die "Could not disable $module."
+        fi
+        changed=true
+    done
+    enabled=$(edit_environment "$rc" read) || die 'Could not re-read modules.'
+    if jq -e --argjson available "$available" 'any(.[]; . as $m | $available | index($m))' <<<"$enabled" >/dev/null; then
+        reconcile_profile_artifacts
+        run_module_installers "$rc" "$enabled"
+    fi
+    selection_summary
+}
+
+selection_summary() {
+    if [[ "$changed" == true ]]; then
+        status_line 32 1 '✓ Changes saved. Run exec zsh to activate.'
+    elif [[ "$pending" == false ]]; then
+        status_line 32 1 '✓ No changes required'
+    fi
+}
+
 main() {
+    local mode=$1 description
+    shift
+    case "$mode" in
+    modules) description='Select optional Base modules without a GitHub profile.' ;;
+    profiles) description='Discover, enable, update and disable profiles owned by your authenticated GitHub account.' ;;
+    *) die 'Expected profiles or modules.' ;;
+    esac
     export DOTFILES_VERBOSE=false
     local arg
     for arg in "$@"; do
         case "$arg" in
         -v | --verbose) DOTFILES_VERBOSE=true ;;
         -h | --help)
-            printf '%s\n' 'Usage: ,profiles [-v|--verbose]' \
-                'Discover, enable, update and disable profiles owned by your authenticated GitHub account.' \
+            printf '%s\n' "Usage: ,dotfiles $mode [-v|--verbose]" \
+                "$description" \
                 '--verbose: show full third-party command output.'
             return
             ;;
@@ -361,15 +440,22 @@ main() {
     local tool owner repos selected repo name target manifest config_dir rc
     local changed=false pending=false enabled preselected='' operation
     local -a choose_args=(--no-limit --header 'Select desired profiles (space to toggle, enter to confirm)')
-    for tool in git gh gum mise jq; do
+    for tool in git gum mise jq; do
         command -v "$tool" >/dev/null || die "$tool is required; run Base bootstrap first."
     done
-    DOTFILES_LOG_SCOPE=profiles
+    DOTFILES_LOG_SCOPE=$mode
     unset DOTFILES_LOG_FILE
-    logging_init || die 'Could not create a private profiles log.'
+    logging_init || die "Could not create a private $mode log."
     DOTFILES_GUM=$(command -v gum)
     config_dir="${XDG_CONFIG_HOME:-$HOME/.config}/mise"
     rc="$config_dir/miserc.local.toml"
+    if [[ "$mode" == modules ]]; then
+        unset MISE_ENV
+        enabled=$(edit_environment "$rc" read) || die 'Could not read module selection.'
+        select_modules "$rc" "$enabled"
+        return
+    fi
+    command -v gh >/dev/null || die 'gh is required for profiles.'
     owner=$(gh api --hostname github.com user --jq .login 2>>"$DOTFILES_LOG_FILE") || die 'Authenticate with gh auth login first.'
     [[ "$owner" =~ ^[A-Za-z0-9-]+$ ]] || die 'Invalid GitHub login.'
     repos=$(gh api --hostname github.com --paginate 'user/repos?affiliation=owner&per_page=100' 2>>"$DOTFILES_LOG_FILE" |
@@ -447,11 +533,7 @@ main() {
     if [[ -n "$selected" ]]; then
         run_module_installers "$rc" "$enabled"
     fi
-    if [[ "$changed" == true ]]; then
-        status_line 32 1 '✓ Profile changes saved. Run exec zsh to activate.'
-    elif [[ "$pending" == false ]]; then
-        status_line 32 1 '✓ No changes required'
-    fi
+    selection_summary
 }
 
 if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then

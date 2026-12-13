@@ -6,7 +6,7 @@ Pop!_OS and macOS. Requires Git, Bash and curl.
 
 ```sh
 git clone https://github.com/daniel-price/dotfiles.git ~/.dotfiles
-bash ~/.dotfiles/src/bin/,bootstrap --no-update
+bash ~/.dotfiles/src/bin/,dotfiles bootstrap --no-update
 ```
 
 If mise is too old, bootstrap offers to update it to the pinned version without
@@ -22,10 +22,20 @@ See the [generated tool and package inventory](../guides/tools.md#platform-packa
 for the applications provisioned by bootstrap. Required package managers and
 sources must be available before installing the reviewed packages.
 
+## One-time upgrade
+
+If your checkout predates `,dotfiles`, start from a clean `main` branch.
+Review and approve the update before running the new command.
+
+```sh
+bash ~/.dotfiles/src/lib/setup/update.sh --apply --require-current &&
+  bash ~/.dotfiles/src/bin/,dotfiles bootstrap --no-update
+```
+
 ## Update
 
 ```sh
-,bootstrap
+,dotfiles bootstrap
 ```
 
 The updater shows changes to the Base machine manifest and exact tool pins before
@@ -35,10 +45,10 @@ block the update, bootstrap lists the affected files with their short Git status
 
 For an intentional tool version upgrade, change the pins in
 `src/home/.config/mise/base-tools.toml` in a reviewed PR, merge it, and run
-`,bootstrap`. To review an already checked-out revision without moving it,
-run `,bootstrap --no-update`.
+`,dotfiles bootstrap`. To review an already checked-out revision without moving it,
+run `,dotfiles bootstrap --no-update`.
 
-Use `,bootstrap -v` or `,bootstrap --verbose` to stream full command output. By default, bootstrap displays only task progress, ticks/crosses and interactive prompts. Confirmation prompts begin with `?`. Answered prompts are cleared on supported terminals: approvals give way to progress, while declines remain as a cross labelled `Declined`. Routine messages, package previews and subprocess diagnostics are written to private logs under `${XDG_STATE_HOME:-~/.local/state}/dotfiles/logs/`. After mise installs the pinned Gum version, eligible steps use a spinner that clears and becomes a tick or cross on the same line. Before Gum is installed (or if its renderer fails), the same steps use an animated Bash spinner. Non-TTY execution prints only completed statuses. Ctrl+C cancels the active step rather than triggering a renderer fallback. Provisioning itself needs no shell restart; a changed login shell takes effect in a new session. On Linux, sudo authenticates before the OS package installation spinner starts; expired authorisation fails rather than prompting behind the spinner. Homebrew and login-shell changes retain native authentication prompts. Secret-bearing commands must not use logged steps.
+Use `,dotfiles bootstrap -v` or `,dotfiles bootstrap --verbose` to stream full command output. By default, bootstrap displays only task progress, ticks/crosses and interactive prompts. Confirmation prompts begin with `?`. Answered prompts are cleared on supported terminals: approvals give way to progress, while declines remain as a cross labelled `Declined`. Routine messages, package previews and subprocess diagnostics are written to private logs under `${XDG_STATE_HOME:-~/.local/state}/dotfiles/logs/`. After mise installs the pinned Gum version, eligible steps use a spinner that clears and becomes a tick or cross on the same line. Before Gum is installed (or if its renderer fails), the same steps use an animated Bash spinner. Non-TTY execution prints only completed statuses. Ctrl+C cancels the active step rather than triggering a renderer fallback. Provisioning itself needs no shell restart; a changed login shell takes effect in a new session. On Linux, sudo authenticates before the OS package installation spinner starts; expired authorisation fails rather than prompting behind the spinner. Homebrew and login-shell changes retain native authentication prompts. Secret-bearing commands must not use logged steps.
 
 ## Restore configuration after bootstrap
 
@@ -60,7 +70,7 @@ git status --short
 git log --oneline
 git diff HEAD GOOD -- src/home/.config/mise/base-tools.toml src/mise.toml
 git switch --detach GOOD
-bash src/bin/,bootstrap --no-update
+bash src/bin/,dotfiles bootstrap --no-update
 ```
 
 Replace GOOD with a reviewed commit SHA that supports this bootstrap command.
@@ -68,14 +78,19 @@ This reselects and installs the old pinned Base tools if available; it does not
 uninstall newer versions or undo OS package changes. Bootstrap can still fetch
 the separate LazyVim checkout even with `--no-update`; it is not a Neovim rollback.
 Profiles and other external components are also outside this procedure.
-Return to current Base with `git switch main` and run `,bootstrap --no-update`
+Return to current Base with `git switch main` and run `,dotfiles bootstrap --no-update`
 to apply its pins again. Review each prompt. Do not use a separate worktree
 for this procedure: managed symlinks should continue pointing into the normal
 checkout.
 
+## Modules
+
+Use [`,dotfiles modules`](../guides/mise-modules.md#select-modules-without-a-profile)
+to select standalone modules such as OpenCode without GitHub authentication.
+
 ## Profiles
 
-Run `,profiles` to select, update and activate [profiles](../guides/mise-modules.md#discover-profiles). Like bootstrap, it displays concise progress and confirmation prompts, retaining command output and installation previews in private `profiles-*` logs under `${XDG_STATE_HOME:-~/.local/state}/dotfiles/logs/`. Use `,profiles -v` or `,profiles --verbose` to see full command output. Review the preview in the log before approving installation or dotfile changes.
+Run `,dotfiles profiles` to select, update and activate [profiles](../guides/mise-modules.md#discover-profiles). Like bootstrap, it displays concise progress and confirmation prompts, retaining command output and installation previews in private `profiles-*` logs under `${XDG_STATE_HOME:-~/.local/state}/dotfiles/logs/`. Use `,dotfiles profiles -v` or `,dotfiles profiles --verbose` to see full command output. Review the preview in the log before approving installation or dotfile changes.
 
 ## Neovim
 

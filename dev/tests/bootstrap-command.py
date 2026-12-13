@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Exercise ,bootstrap without accessing any real Git remote or user setup."""
+"""Exercise ,dotfiles bootstrap without accessing any real Git remote or user setup."""
 
 import os
 from pathlib import Path
@@ -7,22 +7,26 @@ import subprocess
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[2]
-LAUNCHER = ROOT / "src/bin/,bootstrap"
+LAUNCHER = ROOT / "src/bin/,dotfiles"
 
 with tempfile.TemporaryDirectory(prefix="dotfiles-bootstrap-command-") as scratch:
     base = Path(scratch)
     checkout = base / "checkout"
     (checkout / "src/bin").mkdir(parents=True)
+    (checkout / "src/lib/commands").mkdir(parents=True)
+    (checkout / "src/lib/commands/bootstrap").write_text((ROOT / "src/lib/commands/bootstrap").read_text())
     (checkout / "src/lib/setup").mkdir(parents=True)
     (checkout / "src/lib").mkdir(parents=True, exist_ok=True)
     for library in ("common.sh", "logging.sh", "os.sh", "checksum.sh", "mise.sh", "nvim.sh", "dotfiles.sh", "config-backup.sh", "machine-tools.sh", "login-shell.sh"):
         (checkout / "src/lib" / library).write_text((ROOT / "src/lib" / library).read_text())
-    (checkout / "src/bin/,bootstrap").write_text(LAUNCHER.read_text())
+    (checkout / "src/bin/,dotfiles").write_text(LAUNCHER.read_text())
     (checkout / "src/lib/setup/update.sh").write_text("""#!/usr/bin/env bash
 printf '%s\\n' "$*" >> "$MOCK_UPDATE_LOG"
 [[ "${MOCK_UPDATE_FAIL:-0}" == 0 ]] || exit 1
-cat > "$MOCK_CHECKOUT/src/bin/,bootstrap" <<'BOOTSTRAP'
+cat > "$MOCK_CHECKOUT/src/bin/,dotfiles" <<'BOOTSTRAP'
 #!/usr/bin/env bash
+[[ "$1" == bootstrap ]] || exit 16
+shift
 [[ "$1" == --no-update ]] || exit 17
 printf 'bootstrap ran\\n' >> "$MOCK_BOOTSTRAP_LOG"
 printf '%s\\n' "$*" >> "$MOCK_BOOTSTRAP_LOG"
@@ -58,14 +62,14 @@ esac
     def run(*args, **overrides):
         update_log.unlink(missing_ok=True)
         bootstrap_log.unlink(missing_ok=True)
-        (checkout / "src/bin/,bootstrap").write_text(LAUNCHER.read_text())
-        return subprocess.run(["bash", str(checkout / "src/bin/,bootstrap"), *args],
+        (checkout / "src/bin/,dotfiles").write_text(LAUNCHER.read_text())
+        return subprocess.run(["bash", str(checkout / "src/bin/,dotfiles"), "bootstrap", *args],
                               env={**env, **overrides}, cwd=base,
                               stdin=subprocess.DEVNULL, capture_output=True,
                               text=True, timeout=10)
 
     helped = run("--help")
-    assert helped.returncode == 0 and "Usage: ,bootstrap" in helped.stdout, (helped.stdout, helped.stderr)
+    assert helped.returncode == 0 and "Usage: ,dotfiles bootstrap" in helped.stdout, (helped.stdout, helped.stderr)
     assert not update_log.exists() and not bootstrap_log.exists()
 
     succeeded = run()
@@ -96,4 +100,4 @@ esac
     assert "✗ Bootstrap failed (exit 1)." in unknown.stderr
     assert not update_log.exists() and not bootstrap_log.exists()
 
-print("PASS: ,bootstrap update-first handoff and failed/unclean update refusal")
+print("PASS: ,dotfiles bootstrap update-first handoff and failed/unclean update refusal")

@@ -1,0 +1,29 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# Resolve sibling scripts without Git so cleanup works with a broken checkout.
+main() {
+    local commands="${BASH_SOURCE[0]%/*}/../lib/commands"
+    case "${1:-}" in
+    '' | -h | --help)
+        printf '%s\n' 'Usage: ,dotfiles <command> [options]' \
+            '  bootstrap  Update and provision this machine' \
+            '  profiles   Select GitHub profiles and their dependencies' \
+            '  modules    Select optional modules independently' \
+            '  cleanup    Preview or apply an installation reset' \
+            'Run ,dotfiles <command> --help for details.'
+        ;;
+    bootstrap | cleanup)
+        local command=$1
+        shift
+        exec /bin/bash "$commands/$command" "$@"
+        ;;
+    profiles | modules) exec /bin/bash "$commands/environments" "$@" ;;
+    *)
+        printf 'Unknown dotfiles command: %s. Run ,dotfiles --help.\n' "$1" >&2
+        return 2
+        ;;
+    esac
+}
+
+main "$@"

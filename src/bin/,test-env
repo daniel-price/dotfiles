@@ -65,7 +65,7 @@ main() {
                 printf "Command exited with status %s.\n" "$?" >&2
             fi
         else
-            printf "%s\n" "Run: bash src/bin/,bootstrap --no-update"
+            printf "%s\n" "Run: bash src/bin/,dotfiles bootstrap --no-update"
         fi
         printf "%s\n" "After bootstrap, run zsh -l to test your configured shell." \
             "Exit the outer Bash shell to discard this environment."

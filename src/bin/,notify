@@ -24,7 +24,7 @@ main() {
     case "$platform" in
     debian)
         if ! command -v notify-send >/dev/null; then
-            printf '%s\n' ',notify: notify-send is missing; run ,bootstrap to install libnotify-bin.' >&2
+            printf '%s\n' ',notify: notify-send is missing; run ,dotfiles bootstrap to install libnotify-bin.' >&2
             return 1
         fi
         exec notify-send -- "$1" "$2"

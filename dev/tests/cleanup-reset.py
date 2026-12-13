@@ -6,7 +6,7 @@ import subprocess
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[2]
-SCRIPT = ROOT / "src/bin/,cleanup"
+SCRIPT = ROOT / "src/bin/,dotfiles"
 
 with tempfile.TemporaryDirectory(prefix="dotfiles-reset-") as scratch:
     home = Path(scratch).resolve()
@@ -32,7 +32,7 @@ with tempfile.TemporaryDirectory(prefix="dotfiles-reset-") as scratch:
     module_link.symlink_to(old / "src/modules/sample-tool/config.sample-tool.toml")
     foreign_link = config / "mise/config.other.toml"
     foreign_link.symlink_to(home / "other/config.other.toml")
-    preview = subprocess.run(["bash", str(SCRIPT)], env=env, text=True,
+    preview = subprocess.run(["bash", str(SCRIPT), "cleanup"], env=env, text=True,
                              capture_output=True, check=True)
     assert "Remove managed link" in preview.stdout, preview
     assert str(layout) in preview.stdout, preview
@@ -46,7 +46,7 @@ with tempfile.TemporaryDirectory(prefix="dotfiles-reset-") as scratch:
     assert "Unrelated symlink" in preview.stderr, preview
     assert (home / ".zshrc").is_symlink()
     assert (config / "git/config").read_text() == "# unrelated"
-    refused = subprocess.run(["bash", str(SCRIPT), "--apply"], env=env,
+    refused = subprocess.run(["bash", str(SCRIPT), "cleanup", "--apply"], env=env,
                              stdin=subprocess.DEVNULL, capture_output=True)
     assert refused.returncode != 0
     assert (home / ".zshrc").is_symlink()
