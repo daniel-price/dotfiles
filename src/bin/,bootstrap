@@ -364,10 +364,14 @@ main() {
     offer_default_zsh "$platform" /etc/shells
 
     if [[ "$dotfiles_status" == failed || "$nvim_status" == failed ]]; then
-        error "Bootstrap incomplete. Dotfiles: $dotfiles_status; Neovim: $nvim_status."
+        error "Bootstrap incomplete. Dotfiles: $dotfiles_status; Neovim: $nvim_status; Login shell: $login_shell_status."
         return 1
     fi
-    status_success "Bootstrap complete. Dotfiles: $dotfiles_status."
+    if [[ "$login_shell_status" == skipped ]]; then
+        status_warning "Bootstrap incomplete. Dotfiles: $dotfiles_status; Login shell: skipped."
+        return 0
+    fi
+    status_success "Bootstrap complete. Dotfiles: $dotfiles_status. Login shell: $login_shell_status."
 }
 
 main "$@"
