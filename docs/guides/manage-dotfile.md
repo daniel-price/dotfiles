@@ -3,7 +3,7 @@
 Declare targets in [src/mise.toml](../../src/mise.toml).
 
 ```sh
-bash ~/.dotfiles/src/bin/,bootstrap --no-update
+bash ~/.dotfiles/src/bin/,dotfiles bootstrap --no-update
 ```
 
 Preview or apply cleanup of managed machine dotfiles and pinned tools:

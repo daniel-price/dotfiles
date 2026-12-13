@@ -1,8 +1,18 @@
 # Mise modules
 
-Run `,bootstrap` to link the shared module configurations. Then run `,profiles`,
-select your profiles and approve the missing environments. Review the package
-and tool previews before installation. Run `exec zsh` after changes.
+## Select modules without a profile
+
+Run `,dotfiles bootstrap` to link module configurations. Then run
+`,dotfiles modules`, toggle modules with Space and press Enter. Review the
+changes and installation prompts. Run `exec zsh` to refresh your shell.
+
+For an OpenCode-only worker, select just `opencode`. No profile or GitHub
+login is required. From a Git checkout, run `,opencode --dry-run` to check
+the launcher. The first real launch offers to install Podman if needed.
+
+The picker lists modules required by active profiles separately and locks
+them. To release a dependency, deselect the profile in `,dotfiles profiles`
+first. Disabling a module preserves installed tools and packages.
 
 ## Declare dependencies
 
@@ -17,17 +27,15 @@ Use a single array of module names. Examples follow.
 
 The picker adds each module once, including for previously enabled profiles.
 Declining the combined prompt leaves that profile's environment selection unchanged.
-Removing a profile keeps modules available to other profiles. To disable an unused
-module, remove its name from `env` in `~/.config/mise/miserc.local.toml` and restart
-Zsh. Installed tools and packages remain on disk.
+Removing a profile keeps shared modules enabled. Use `,dotfiles modules` to disable unused ones.
 
 ## Add a shared module
 
 1. Declare tools, packages and environment variables in
    `src/modules/<name>/config.<name>.toml`. Use a lowercase kebab-case name.
 2. Add the symlink to `~/.config/mise/config.<name>.toml` in `src/mise.toml`.
-   Run `,bootstrap` to apply it.
-3. Add the name to a profile's `modules.json` and run `,profiles`.
+   Run `,dotfiles bootstrap` to apply it.
+3. Add the name to a profile's `modules.json` and run `,dotfiles profiles`.
 
 For setup that mise cannot perform, add an executable `install.sh` beside
 the module config. The picker runs it once per enabled module after the
@@ -58,7 +66,7 @@ a trusted archive into a new directory and refuses existing destinations.
 
 ## Discover profiles
 
-Run `,profiles` after `gh auth login`. The picker lists non-archived repositories
+Run `,dotfiles profiles` after `gh auth login`. The picker lists non-archived repositories
 you own named `.dotfiles-profile-<name>`, including private repos. Use lowercase
 letters and digits separated by single hyphens. Module names are reserved automatically.
 

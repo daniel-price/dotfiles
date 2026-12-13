@@ -73,17 +73,17 @@ with tempfile.TemporaryDirectory() as temporary:
 with tempfile.TemporaryDirectory() as temporary:
     scratch = Path(temporary)
     script = scratch / "bootstrap"
-    script.write_text((ROOT / "src/bin/,bootstrap").read_text())
+    script.write_text((ROOT / "src/lib/commands/bootstrap").read_text())
     result = subprocess.run(
         ["/bin/bash", str(script), "--help"],
         env={"HOME": temporary, "PATH": temporary},
         capture_output=True, text=True, timeout=15, check=True,
     )
-    assert result.stdout.startswith("Usage: ,bootstrap") and not result.stderr
+    assert result.stdout.startswith("Usage: ,dotfiles bootstrap") and not result.stderr
 
 cli_page = cli.render()
 assert "## Update and bootstrap" in cli_page
-assert "Usage: ,bootstrap" in cli_page
+assert "Usage: ,dotfiles bootstrap" in cli_page
 assert "## OpenCode sandbox" in cli_page
 assert "Usage: ,opencode " in cli_page
 assert "ANTHROPIC_API_KEY" in cli_page

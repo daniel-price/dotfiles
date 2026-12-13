@@ -52,9 +52,9 @@ SH
 }
 
 @test "startup command and its arguments are forwarded literally" {
-    run "$SCRIPT" 123 -c ,bootstrap --no-update 'argument with spaces' '$(not-a-command); *'
+    run "$SCRIPT" 123 -c ,dotfiles bootstrap --no-update 'argument with spaces' '$(not-a-command); *'
     [ "$status" -eq 0 ]
-    [ "$(tail -n 5 "$PODMAN_LOG")" = "$(printf '%s\n' refs/pull/123/head ,bootstrap --no-update 'argument with spaces' '$(not-a-command); *')" ]
+    [ "$(tail -n 6 "$PODMAN_LOG")" = "$(printf '%s\n' refs/pull/123/head ,dotfiles bootstrap --no-update 'argument with spaces' '$(not-a-command); *')" ]
 }
 
 @test "invalid startup options are rejected before invoking Podman" {
@@ -77,13 +77,13 @@ SH
 case "$1" in
     init)
         mkdir -p "$HOME/.dotfiles/src/bin"
-        cat >"$HOME/.dotfiles/src/bin/,bootstrap" <<'CMD'
+        cat >"$HOME/.dotfiles/src/bin/,dotfiles" <<'CMD'
 #!/bin/bash
-[[ "$PWD" == "$HOME/.dotfiles" && "$1" == --no-update && "$2" == 'two words' ]] || exit 99
+[[ "$PWD" == "$HOME/.dotfiles" && "$1" == bootstrap && "$2" == --no-update && "$3" == 'two words' ]] || exit 99
 echo 'startup command executed'
 exit 7
 CMD
-        chmod +x "$HOME/.dotfiles/src/bin/,bootstrap"
+        chmod +x "$HOME/.dotfiles/src/bin/,dotfiles"
         ;;
     rev-parse) echo abc123 ;;
 esac
@@ -94,7 +94,7 @@ SH
 echo 'interactive shell opened'
 SH
     chmod +x "$MOCK_BIN/git" "$MOCK_BIN/bash"
-    run "$SCRIPT" 123 -c ,bootstrap --no-update 'two words'
+    run "$SCRIPT" 123 -c ,dotfiles bootstrap --no-update 'two words'
     [ "$status" -eq 0 ]
     [[ "$output" == *'startup command executed'* ]]
     [[ "$output" == *'Command exited with status 7.'* ]]

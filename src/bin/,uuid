@@ -36,7 +36,7 @@ main() {
 
 # The argc dispatcher runs main automatically; calling it directly would run twice.
 if ! command -v argc >/dev/null 2>&1; then
-    printf ',uuid: argc is required; install the pinned tool through ,bootstrap.\n' >&2
+    printf ',uuid: argc is required; install the pinned tool through ,dotfiles bootstrap.\n' >&2
     exit 127
 fi
 eval "$(argc --argc-eval "$0" "$@")"

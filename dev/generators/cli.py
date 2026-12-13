@@ -11,10 +11,13 @@ ROOT = Path(__file__).resolve().parents[2]
 COMMANDS = (
     ("Copy file contents", "src/bin/,copy-from-path"),
     ("Terminate a port listener", "src/bin/,kill-port"),
-    ("Update and bootstrap", "src/bin/,bootstrap"),
+    ("Dotfiles management", "src/bin/,dotfiles"),
+    ("Update and bootstrap", "src/bin/,dotfiles", "bootstrap"),
+    ("Profiles", "src/bin/,dotfiles", "profiles"),
+    ("Modules", "src/bin/,dotfiles", "modules"),
     ("Update checkout", "src/lib/setup/update.sh"),
     ("Cleanup", "src/lib/setup/cleanup.sh"),
-    ("Full installation reset", "src/bin/,cleanup"),
+    ("Full installation reset", "src/bin/,dotfiles", "cleanup"),
     ("Install prompt", "src/lib/setup/setup-prompt.sh"),
     ("Set up Podman", "src/modules/podman/setup-podman.sh"),
     ("Format shell scripts", "dev/scripts/format.sh"),
@@ -24,7 +27,7 @@ COMMANDS = (
 )
 
 
-def help_text(root: Path, path: str) -> str:
+def help_text(root: Path, path: str, *args: str) -> str:
     script = root / path
     if not script.is_file() or script.is_symlink():
         raise ValueError(f"Missing or symlinked help source: {path}")
@@ -39,7 +42,7 @@ def help_text(root: Path, path: str) -> str:
         }
         try:
             result = subprocess.run(
-                ["bash", str(script), "--help"],
+                ["bash", str(script), *args, "--help"],
                 cwd=root,
                 env=environment,
                 stdin=subprocess.DEVNULL,
@@ -71,7 +74,7 @@ def render(root: Path = ROOT) -> str:
         "Run commands from the dotfiles checkout unless noted otherwise.",
         "This reference is generated from each script's `--help` output.",
     ]
-    for title, path in COMMANDS:
+    for title, path, *args in COMMANDS:
         lines += [
             "",
             f"## {title}",
@@ -79,7 +82,7 @@ def render(root: Path = ROOT) -> str:
             f"Source: [`{path}`](../../{path})",
             "",
             "```text",
-            help_text(root, path),
+            help_text(root, path, *args),
             "```",
         ]
     return "\n".join(lines) + "\n"

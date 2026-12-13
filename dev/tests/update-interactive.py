@@ -57,7 +57,7 @@ with tempfile.TemporaryDirectory(prefix="dotfiles-update-") as scratch:
             (ROOT / "src/lib/setup/update.sh").read_text() +
             f"\n# synthetic updater revision {version}\n"
         )
-        (seed / "src/bin/,bootstrap").write_text(
+        (seed / "src/bin/,dotfiles").write_text(
             "#!/usr/bin/env bash\n"
             f"printf '%s\\n' '{version}' >> \"$MOCK_BOOTSTRAP_MARKER\"\n"
         )
@@ -169,7 +169,7 @@ exec "@GIT@" "$@"
     assert git("-C", checkout, "branch", "--show-current") == "main"
     assert git("-C", checkout, "rev-parse", "HEAD") == git("-C", seed, "rev-parse", "HEAD")
     assert git("-C", checkout, "rev-parse", "refs/heads/feature/test") == feature_head
-    assert "v3" in (checkout / "src/bin/,bootstrap").read_text()
+    assert "v3" in (checkout / "src/bin/,dotfiles").read_text()
     assert not (base / "bootstrap.log").exists(), "updater must not run provisioning"
 
     # A dirty checkout (including untracked files) must not fetch or switch.

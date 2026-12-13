@@ -9,7 +9,7 @@ fi
 logging_init() {
     local state_dir log_dir scope=${DOTFILES_LOG_SCOPE:-bootstrap}
     case "$scope" in
-    bootstrap | profiles) ;;
+    bootstrap | profiles | modules) ;;
     *) return 1 ;;
     esac
     state_dir=${XDG_STATE_HOME:-${HOME:?}/.local/state}

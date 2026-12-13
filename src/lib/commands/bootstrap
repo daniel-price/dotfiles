@@ -2,7 +2,7 @@
 set -euo pipefail
 
 usage() {
-    printf '%s\n' 'Usage: ,bootstrap [-v|--verbose] [--no-update|--help]' \
+    printf '%s\n' 'Usage: ,dotfiles bootstrap [-v|--verbose] [--no-update|--help]' \
         'Offer approved update, then provision Zsh, pinned tools and optional plugins.' \
         '--verbose: show full third-party command output.' \
         '--no-update: provision checked-out version without fetching (stage-zero handoff).' \
@@ -188,9 +188,9 @@ main() {
             exit 1
         }
         if [[ "$DOTFILES_VERBOSE" == true ]]; then
-            exec bash "$root/src/bin/,bootstrap" --no-update --verbose
+            exec bash "$root/src/bin/,dotfiles" bootstrap --no-update --verbose
         fi
-        exec bash "$root/src/bin/,bootstrap" --no-update
+        exec bash "$root/src/bin/,dotfiles" bootstrap --no-update
     ' dotfiles-bootstrap
         ;;
     *) die 'Unknown argument. Use --help for usage.' ;;

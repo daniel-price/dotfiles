@@ -5,7 +5,7 @@
 - Optional tools: `config.<env>.toml`.
 
 ```sh
-bash src/bin/,bootstrap --no-update
+bash src/bin/,dotfiles bootstrap --no-update
 ```
 
 Authenticate GitHub CLI separately with `gh auth login`.

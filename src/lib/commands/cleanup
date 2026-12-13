@@ -7,7 +7,7 @@ warn() { printf '[warn] %s\n' "$*" >&2; }
 die() { printf '[error] %s\n' "$*" >&2; exit 1; }
 
 usage() {
-    printf '%s\n' 'Usage: ,cleanup [--apply] [--remove-checkout] [--login-shell /absolute/path]' \
+    printf '%s\n' 'Usage: ,dotfiles cleanup [--apply] [--remove-checkout] [--login-shell /absolute/path]' \
         'Preview by default; --apply requires a terminal and individual approval.' \
         'Removes known dotfiles, optional components and approved shared tool versions.' \
         '--remove-checkout: also offer to delete a clean, pushed ~/.dotfiles checkout.' \

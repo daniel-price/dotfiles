@@ -1,7 +1,7 @@
 #!/usr/bin/env bats
 
 setup() {
-    source "$BATS_TEST_DIRNAME/../../../src/bin/,profiles"
+    source "$BATS_TEST_DIRNAME/../../../src/lib/commands/environments"
     rc="$BATS_TEST_TMPDIR/miserc.local.toml"
     # Credential tests exercise a mocked gh, not the host installation.
     gh() { return 1; }
@@ -377,4 +377,71 @@ JSON
     mv "$sample" "$BATS_TEST_TMPDIR/external"
     ln -s "$BATS_TEST_TMPDIR/external" "$sample"
     [ "$(available_modules)" = '[]' ]
+}
+
+picker_fixture() {
+    module_fixture
+    changed=false
+    pending=false
+    gum() {
+        printf '%s\n' "$@" >"$BATS_TEST_TMPDIR/args"
+        cat >"$BATS_TEST_TMPDIR/options"
+        printf '%s\n' "$choice"
+    }
+    confirm() { return 0; }
+    reconcile_profile_artifacts() { touch "$BATS_TEST_TMPDIR/reconciled"; }
+    run_module_installers() { echo "$2" >"$BATS_TEST_TMPDIR/active"; }
+}
+
+@test "worker can enable OpenCode alone, retry setup and disable it offline" {
+    picker_fixture
+    choice=opencode
+    select_modules "$rc" '[]'
+    [ "$(edit_environment "$rc" read)" = '["opencode"]' ]
+    [ "$(cat "$BATS_TEST_TMPDIR/active")" = '["opencode"]' ]
+    rm "$BATS_TEST_TMPDIR/reconciled"
+    select_modules "$rc" '["opencode"]'
+    grep -Fxq opencode "$BATS_TEST_TMPDIR/args"
+    [ -e "$BATS_TEST_TMPDIR/reconciled" ]
+    choice=''
+    select_modules "$rc" '["opencode"]'
+    [ "$(edit_environment "$rc" read)" = '[]' ]
+}
+
+@test "active profile dependencies are labelled and excluded from optional choices" {
+    picker_fixture
+    mkdir -p "$BATS_TEST_TMPDIR/conf.d/work"
+    echo '["aws"]' >"$BATS_TEST_TMPDIR/conf.d/work/modules.json"
+    echo 'env = ["work","custom","aws","opencode"] # keep' >"$rc"
+    choice=''
+    run select_modules "$rc" "$(edit_environment "$rc" read)"
+    [ "$status" -eq 0 ]
+    [[ "$output" == *"locked): aws"* ]]
+    [ "$(cat "$BATS_TEST_TMPDIR/options")" = opencode ]
+    [ "$(edit_environment "$rc" read)" = '["work","custom","aws"]' ]
+    grep -q '# keep' "$rc"
+}
+
+@test "cancellation and declined module changes leave the selection intact" {
+    picker_fixture
+    choice=opencode
+    confirm() { return 1; }
+    select_modules "$rc" '[]'
+    [ ! -e "$rc" ]
+    gum() { return 130; }
+    confirm() { return 0; }
+    select_modules "$rc" '[]'
+    [ ! -e "$rc" ]
+    [ ! -e "$BATS_TEST_TMPDIR/reconciled" ]
+}
+
+@test "invalid dependency data blocks removal before prompting" {
+    picker_fixture
+    mkdir -p "$BATS_TEST_TMPDIR/conf.d/work"
+    echo '["missing"]' >"$BATS_TEST_TMPDIR/conf.d/work/modules.json"
+    echo 'env = ["work","aws"]' >"$rc"
+    run select_modules "$rc" "$(edit_environment "$rc" read)"
+    [ "$status" -ne 0 ]
+    [ ! -e "$BATS_TEST_TMPDIR/options" ]
+    [ "$(edit_environment "$rc" read)" = '["work","aws"]' ]
 }

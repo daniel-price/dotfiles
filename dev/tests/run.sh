@@ -39,9 +39,9 @@ main() {
         -f "$ROOT/src/modules/opencode/Containerfile" ]] ||
         fail 'sandbox launcher must be executable and have a reviewed Containerfile'
     bash -n "$ROOT/src/modules/opencode/bin/,opencode" || fail 'sandbox launcher has invalid Bash syntax'
-    [[ -x "$ROOT/src/bin/,bootstrap" ]] || fail ',bootstrap must be executable'
-    bash -n "$ROOT/src/bin/,cleanup" || fail ',cleanup has invalid Bash syntax'
-    bash -n "$ROOT/src/bin/,bootstrap" || fail ',bootstrap has invalid Bash syntax'
+    [[ -x "$ROOT/src/bin/,dotfiles" ]] || fail ',dotfiles bootstrap must be executable'
+    bash -n "$ROOT/src/lib/commands/cleanup" || fail ',dotfiles cleanup has invalid Bash syntax'
+    bash -n "$ROOT/src/lib/commands/bootstrap" || fail ',dotfiles bootstrap has invalid Bash syntax'
     # These helpers are also run directly from a shell, not just via Bash in Zellij.
     for helper in ,copy-last ,copy-screen ,copy-pick; do
         [[ -x "$ROOT/src/bin/$helper" ]] || fail "copy helper is not executable: $helper"
@@ -248,9 +248,9 @@ MISE
     # Run twice from elsewhere, with an isolated HOME, on a supported host only.
     if detect_os >/dev/null 2>&1; then
         output=$(cd "$TEST_ROOT/elsewhere" && env HOME="$TEST_ROOT/home" \
-            PATH="$bootstrap_test_path" bash "$ROOT/src/bin/,bootstrap" --no-update)
+            PATH="$bootstrap_test_path" bash "$ROOT/src/bin/,dotfiles" bootstrap --no-update)
         repeated=$(cd "$TEST_ROOT/elsewhere" && env HOME="$TEST_ROOT/home" \
-            PATH="$bootstrap_test_path" bash "$ROOT/src/bin/,bootstrap" --no-update)
+            PATH="$bootstrap_test_path" bash "$ROOT/src/bin/,dotfiles" bootstrap --no-update)
         assert_equal "$output" "$repeated" 'bootstrap repeatability'
         [[ "$output" == *'✓ Bootstrap complete. Dotfiles:'* &&
             "$output" != *'[info]'* ]] || fail 'bootstrap scope unclear'

@@ -55,7 +55,7 @@ and are **not** evidence that a feature already exists.
   particularly writes and user-approved changes. Preserve failure exit status
   where callers depend on it, and avoid masking failures during cleanup.
 - **Layout:** `src/` contains all runtime code and configuration. `src/home/` mirrors the user's home directory; `src/bin/` holds public commands, `src/lib/` internal helpers, `src/lib/setup/` machine provisioning, and `src/modules/` optional capabilities with their container and config files. `src/mise.toml` is the machine bootstrap manifest. `dev/` contains repo-only tooling and `docs/` documentation; neither is a runtime dependency. Keep root tool files only when discovery requires it.
-- **Cleanup:** preview by default, require explicit terminal approval, remove only known owned paths or explicitly approved shared tool versions. Preserve unrelated files, private repositories and credentials; never use `mise implode` or a system package prune. The standalone `src/bin/,cleanup` handles reset across layouts, including broken legacy links.
+- **Cleanup:** preview by default, require explicit terminal approval, remove only known owned paths or explicitly approved shared tool versions. Preserve unrelated files, private repositories and credentials; never use `mise implode` or a system package prune. The standalone `src/lib/commands/cleanup` handles reset across layouts, including broken legacy links.
 - **Docs:** user-facing guidance should be accurate, concise and task-oriented.
   Keep guides command-first: prerequisites, commands and essential caveats only.
   Do not repeat safeguards, inventories or implementation details. Store dense
