@@ -44,25 +44,25 @@ login_account_record() {
     printf '%s\n%s\n' "$home" "$shell"
 }
 
+login_shell_warning() {
+    log "$*" >/dev/null
+    status_warning "$*"
+}
+
+# Sets login_shell_status for the bootstrap summary: ok, skipped, or
+# not-applicable (root or an isolated HOME). Declines are nonfatal.
 offer_default_zsh() {
     local platform=$1 shells_file=$2 candidate target username record
     local account_home current_shell updated_record updated_shell
-    if ! command -v zsh >/dev/null 2>&1 || ! zsh --version >/dev/null 2>&1; then
-        log 'Default login shell unchanged: Zsh is unavailable.'
-        return 0
-    fi
-    candidate=$(command -v zsh)
-    if ! target=$(registered_zsh "$candidate" "$shells_file"); then
-        log "Default login shell unchanged: $candidate is not an executable Zsh entry in $shells_file."
-        return 0
-    fi
+    login_shell_status='not-applicable'
     [[ "$(id -u)" != 0 ]] || {
         log 'Default login shell unchanged: bootstrap must not change root login shell.'
         return 0
     }
     username=$(id -un) || die 'Could not identify the current user.'
     record=$(login_account_record "$platform" "$username") || {
-        log "Default login shell unchanged: could not read the login shell for $username."
+        login_shell_status='skipped'
+        login_shell_warning "Default login shell unchanged: could not read the login shell for $username."
         return 0
     }
     account_home=${record%%$'\n'*}
@@ -73,16 +73,32 @@ offer_default_zsh() {
         log 'Default login shell unchanged: HOME differs from the login account home.'
         return 0
     fi
+    login_shell_status='skipped'
+    if ! command -v zsh >/dev/null 2>&1 || ! zsh --version >/dev/null 2>&1; then
+        login_shell_warning 'Default login shell unchanged: Zsh is unavailable. Install the reviewed OS packages and rerun bootstrap.'
+        return 0
+    fi
+    candidate=$(command -v zsh)
+    if ! target=$(registered_zsh "$candidate" "$shells_file"); then
+        login_shell_warning "Default login shell unchanged: $candidate is not an executable Zsh entry in $shells_file. Check the system Zsh installation and rerun bootstrap."
+        return 0
+    fi
     if [[ "$current_shell" == "$target" ]] ||
         [[ -x "$current_shell" && "$current_shell" -ef "$target" ]]; then
-        log "Zsh is already the default login shell ($current_shell)."
+        login_shell_status='ok'
+        log "Zsh is already the default login shell ($current_shell)." >/dev/null
+        status_success "Zsh is already the default login shell ($current_shell)."
+        return 0
+    fi
+    if [[ ! -t 0 ]]; then
+        login_shell_warning 'Declined login shell change: interactive terminal required. Reconnect with ssh -t or run bootstrap in a terminal.'
         return 0
     fi
     command -v chsh >/dev/null 2>&1 ||
         die 'chsh is unavailable; default login shell was not changed.'
     log "Current login shell for $username: $current_shell; proposed: $target."
     if ! confirm "Change the login shell for $username to $target using chsh? (Takes effect after logging out/in.)"; then
-        log 'Declined login shell change; current shell preserved.'
+        login_shell_warning 'Declined login shell change; current shell preserved. Rerun bootstrap to change it.'
         return 0
     fi
     # No username argument: chsh can change only the invoking user's account.
@@ -94,8 +110,7 @@ offer_default_zsh() {
     updated_shell=${updated_record#*$'\n'}
     [[ "$updated_shell" == "$target" ]] ||
         die "chsh returned successfully but account login shell is $updated_shell, not $target."
-    if [[ -n "${DOTFILES_LOG_FILE:-}" && "${DOTFILES_VERBOSE:-false}" != true ]]; then
-        printf '✓ Changed default login shell to Zsh\n'
-    fi
-    log "Default login shell changed to $target. Log out and back in to use it."
+    login_shell_status='ok'
+    log "Default login shell changed to $target. Reconnect or run exec zsh -l." >/dev/null
+    status_success "Default login shell changed to $target. Reconnect or run exec zsh -l."
 }
