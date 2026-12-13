@@ -183,9 +183,9 @@ remove_tools() {
             empty=$(mktemp -d)
             : > "$empty/config.toml"
             status=0
-            MISE_GLOBAL_CONFIG_FILE="$empty/config.toml" MISE_ENV= "$mise" -C / uninstall --dry-run-code "$spec" || status=$?
+            MISE_GLOBAL_CONFIG_FILE="$empty/config.toml" MISE_ENV="" "$mise" -C / uninstall --dry-run-code "$spec" || status=$?
             if [[ "$status" == 1 ]]; then
-                MISE_GLOBAL_CONFIG_FILE="$empty/config.toml" MISE_ENV= "$mise" -C / uninstall --yes "$spec" || status=2
+                MISE_GLOBAL_CONFIG_FILE="$empty/config.toml" MISE_ENV="" "$mise" -C / uninstall --yes "$spec" || status=2
             fi
             rm -f "$empty/config.toml"
             rmdir "$empty"
@@ -200,7 +200,7 @@ remove_tools() {
 }
 
 main() {
-    local home checkout apply=false remove_checkout=false login_shell='' config data cache state font path profile current
+    local home checkout apply=false remove_checkout=false login_shell='' config data cache state font path profile current module
     while [[ $# -gt 0 ]]; do
         case "$1" in
         -h|--help) usage; return ;;
@@ -226,8 +226,9 @@ main() {
     state="${XDG_STATE_HOME:-$home/.local/state}"
 
     if [[ -n "$login_shell" ]]; then
-        [[ "$login_shell" == /* && -x "$login_shell" ]] && grep -Fxq "$login_shell" /etc/shells ||
+        if [[ "$login_shell" != /* || ! -x "$login_shell" ]] || ! grep -Fxq "$login_shell" /etc/shells; then
             die 'Choose an executable registered in /etc/shells'
+        fi
         if approve "Change login shell to $login_shell"; then
             # Do not change a real account when HOME is redirected to a fixture.
             if [[ "$(uname -s)" == Darwin ]]; then
@@ -247,8 +248,12 @@ main() {
     done
     remove_link "$config/mise/config.toml" setup/global-mise.toml src/home/.config/mise/config.toml
     remove_link "$config/mise/base-tools.toml" setup/base-tools.toml src/home/.config/mise/base-tools.toml
-    remove_link "$config/mise/config.aws.toml" setup/config.aws.toml src/modules/aws/config.aws.toml
-    remove_link "$config/mise/config.opencode.toml" setup/config.opencode.toml src/modules/opencode/config.opencode.toml
+    # Match both current and stale module links without loading the checkout.
+    for path in "$config"/mise/config.*.toml; do
+        [[ -L "$path" && "${path##*/}" =~ ^config\.([a-z0-9]+(-[a-z0-9]+)*)\.toml$ ]] || continue
+        module=${BASH_REMATCH[1]}
+        remove_link "$path" "setup/config.$module.toml" "src/modules/$module/config.$module.toml"
+    done
 
     # Profiles are private, independent checkouts. Remove only links sourced
     # from matching profile paths, and keep the checkout and its data.
@@ -256,7 +261,8 @@ main() {
         [[ -d "$profile/.git" && ! -L "$profile" ]] || continue
         current=$(git -C "$profile" remote get-url origin 2>/dev/null || :)
         [[ "$current" =~ ^(https://github\.com/|git@github\.com:)[A-Za-z0-9-]+/\.dotfiles-profile-([a-z0-9]+(-[a-z0-9]+)*)(\.git)?$ ]] || continue
-        [[ "${profile##*/}" == "${BASH_REMATCH[2]}" && "${profile##*/}" != opencode && "${profile##*/}" != aws ]] || continue
+        module=${BASH_REMATCH[2]}
+        [[ "${profile##*/}" == "$module" && ! -f "$checkout/src/modules/$module/config.$module.toml" ]] || continue
         if [[ -d "$config" && ! -L "$config" ]]; then
             while IFS= read -r -d '' path; do
                 safe_path "$path" || continue

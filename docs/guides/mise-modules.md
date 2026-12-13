@@ -21,6 +21,22 @@ Removing a profile keeps modules available to other profiles. To disable an unus
 module, remove its name from `env` in `~/.config/mise/miserc.local.toml` and restart
 Zsh. Installed tools and packages remain on disk.
 
+## Add a shared module
+
+1. Declare tools, packages and environment variables in
+   `src/modules/<name>/config.<name>.toml`. Use a lowercase kebab-case name.
+2. Add the symlink to `~/.config/mise/config.<name>.toml` in `src/mise.toml`.
+   Run `,bootstrap` to apply it.
+3. Add the name to a profile's `modules.json` and run `,profiles`.
+
+For setup that mise cannot perform, add an executable `install.sh` beside
+the module config. The picker runs it once per enabled module after the
+mise steps when profiles are selected. The script must check platform support
+and existing installations, and ask before making changes. It inherits the
+terminal. Exit 0 for no action, 10 for changes or 20 for declined work.
+Other exit codes stop reconciliation. Only regular files in Base are eligible.
+A standalone `mise.toml` does not register a module.
+
 ## Available modules
 
 - [OpenCode](opencode.md) exposes the Linux sandbox launcher `,opencode`.
@@ -44,7 +60,7 @@ a trusted archive into a new directory and refuses existing destinations.
 
 Run `,profiles` after `gh auth login`. The picker lists non-archived repositories
 you own named `.dotfiles-profile-<name>`, including private repos. Use lowercase
-letters and digits separated by single hyphens. The names `opencode` and `aws` are reserved.
+letters and digits separated by single hyphens. Module names are reserved automatically.
 
 For example, `.dotfiles-profile-work` must contain `mise.work.toml` at its root.
 Selecting it clones the repo into `~/.config/mise/conf.d/work` and offers to

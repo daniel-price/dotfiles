@@ -28,6 +28,10 @@ with tempfile.TemporaryDirectory(prefix="dotfiles-reset-") as scratch:
         subprocess.run(["git", "-C", str(profile), "remote", "add", "origin",
                         "https://github.com/example/.dotfiles-profile-work.git"], env=env, check=True)
         (config / name).symlink_to(profile / "settings")
+    module_link = config / "mise/config.sample-tool.toml"
+    module_link.symlink_to(old / "src/modules/sample-tool/config.sample-tool.toml")
+    foreign_link = config / "mise/config.other.toml"
+    foreign_link.symlink_to(home / "other/config.other.toml")
     preview = subprocess.run(["bash", str(SCRIPT)], env=env, text=True,
                              capture_output=True, check=True)
     assert "Remove managed link" in preview.stdout, preview
@@ -35,6 +39,8 @@ with tempfile.TemporaryDirectory(prefix="dotfiles-reset-") as scratch:
     assert "Remove profile-managed link " + str(config / "work") in preview.stdout, preview
     assert "Remove profile-managed link " + str(config / "unrelated") not in preview.stdout
     assert (config / "work").is_symlink()
+    assert f"Remove managed link {module_link}" in preview.stdout
+    assert f"Remove managed link {foreign_link}" not in preview.stdout
     assert layout.is_symlink()
     assert "Existing non-symlink" in preview.stderr, preview
     assert "Unrelated symlink" in preview.stderr, preview

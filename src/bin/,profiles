@@ -233,15 +233,57 @@ reconcile_profile_artifacts() {
     fi
 }
 
+# Only Base directories with a matching mise configuration are modules.
+# Package-only helpers with a plain mise.toml are not selectable environments.
+available_modules() {
+    local dir name config
+    for dir in "$ROOT"/src/modules/*; do
+        [[ -d "$dir" && ! -L "$dir" ]] || continue
+        name=${dir##*/}
+        [[ "$name" =~ ^[a-z0-9]+(-[a-z0-9]+)*$ ]] || continue
+        config="$dir/config.$name.toml"
+        [[ -f "$config" && ! -L "$config" ]] || continue
+        printf '%s\n' "$name"
+    done | jq -Rnc '[inputs]'
+}
+
+require_module_link() {
+    local config_dir=$1 module=$2
+    [[ "$config_dir/config.$module.toml" -ef "$ROOT/src/modules/$module/config.$module.toml" ]] ||
+        die "Missing or conflicting $module module. Run ,bootstrap and review config.$module.toml."
+}
+
+# Hooks inherit the terminal for their own prompts. Run each enabled module
+# once regardless of how many profiles requested it.
+run_module_installers() {
+    local rc=$1 active=$2 available module hook status
+    available=$(available_modules) || die 'Could not discover modules.'
+    for module in $(jq -r --argjson active "$active" '.[] | select(. as $m | $active | index($m))' <<<"$available"); do
+        hook="$ROOT/src/modules/$module/install.sh"
+        [[ -e "$hook" || -L "$hook" ]] || continue
+        [[ -f "$hook" && -x "$hook" && ! -L "$hook" ]] || die "Invalid installer for $module."
+        require_module_link "${rc%/*}" "$module"
+        status=0
+        "$hook" || status=$?
+        case "$status" in
+        0) ;;
+        10) changed=true ;;
+        20) pending=true ;;
+        *) die "Module installation failed for $module (exit $status)." ;;
+        esac
+    done
+}
+
 # Profiles declare data only. Only reviewed Base environments can be requested.
 profile_modules() {
-    local file=$1/modules.json
+    local file=$1/modules.json available
     [[ -e "$file" || -L "$file" ]] || { printf '[]\n'; return; }
     [[ -f "$file" && ! -L "$file" ]] || return 1
-    jq -cse '
-        if length == 1 and (.[0] | type == "array" and all(.[]; . == "aws" or . == "opencode"))
-        then .[0] | unique
-        else error("Expected one array of supported module names (aws, opencode)") end
+    available=$(available_modules) || return 1
+    jq -cse --argjson available "$available" '
+        if length != 1 or (.[0] | type != "array") then error("Expected one array of module names")
+        elif (.[0] - $available | length) > 0 then error("Unknown module. Available modules: " + ($available | join(", ")))
+        else .[0] | unique end
     ' "$file"
 }
 
@@ -252,8 +294,7 @@ enable_profile() {
     missing=$(jq -cr --arg name "$name" --argjson active "$enabled" '([$name] + .) - $active' <<<"$modules") ||
         die 'Could not resolve profile modules.'
     for module in $(jq -r '.[]' <<<"$modules"); do
-        [[ "${rc%/*}/config.$module.toml" -ef "$ROOT/src/modules/$module/config.$module.toml" ]] ||
-            die "Missing or conflicting $module module. Run ,bootstrap and review config.$module.toml."
+        require_module_link "${rc%/*}" "$module"
     done
     [[ "$missing" != '[]' ]] || return 0
     label=$(jq -r 'join(", ")' <<<"$missing")
@@ -290,10 +331,13 @@ reconcile_selected_profile() {
 # Read paginated GitHub responses. The built-in module environments are
 # managed separately and must never be treated as a profile checkout.
 profile_repositories() {
-    jq -r --arg owner "$1" '
+    local available
+    available=$(available_modules) || return 1
+    jq -r --arg owner "$1" --argjson available "$available" '
         .[] | select(.archived == false and .owner.login == $owner)
         | select(.name | test("^\\.dotfiles-profile-[a-z0-9]+(-[a-z0-9]+)*$"))
-        | select(.name != ".dotfiles-profile-opencode" and .name != ".dotfiles-profile-aws")
+        | (.name | ltrimstr(".dotfiles-profile-")) as $name
+        | select($available | index($name) == null)
         | $owner + "/" + .name
     ' | LC_ALL=C sort -u
 }
@@ -400,9 +444,8 @@ main() {
 
     reconcile_profile_artifacts
     enabled=$(edit_environment "$rc" read) || die 'Could not read current environments.'
-    if [[ -n "$selected" && $(uname -s) == Linux ]] && enabled_profile "$enabled" aws && ! command -v session-manager-plugin >/dev/null; then
-        "$ROOT/src/modules/aws/install-session-manager.sh" || die 'AWS Session Manager setup failed.'
-        command -v session-manager-plugin >/dev/null || pending=true
+    if [[ -n "$selected" ]]; then
+        run_module_installers "$rc" "$enabled"
     fi
     if [[ "$changed" == true ]]; then
         status_line 32 1 '✓ Profile changes saved. Run exec zsh to activate.'

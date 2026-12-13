@@ -44,7 +44,7 @@ SCRIPT
     printf '%s\n' '#!/usr/bin/env bash' 'echo invalid >"$4"' >curl
     printf '%s\n' '#!/usr/bin/env bash' 'touch "$BATS_TEST_TMPDIR/installed"' >sudo
     chmod +x curl sudo
-    run bash -c 'echo y | script -qec "$1" /dev/null' _ "$aws_dir/install-session-manager.sh"
+    run bash -c 'echo y | script -qec "$1" /dev/null' _ "$aws_dir/install.sh"
     [ "$status" -ne 0 ]
     [[ "$output" == *"Invalid Session Manager signature"* ]]
     [ ! -e installed ]

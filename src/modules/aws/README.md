@@ -9,7 +9,7 @@ Enable the module through [profile dependencies](../../../docs/guides/mise-modul
 on Linux. It is safe to distribute. It cannot sign packages or grant access to
 an AWS account.
 
-The [Linux installer](install-session-manager.sh) verifies the downloaded
+The [Linux installer](install.sh) verifies the downloaded
 Debian package against its detached signature in an isolated GnuPG directory
 before invoking apt. Keeping the reviewed key here lets the installer verify
 downloads without fetching a new key alongside each package.

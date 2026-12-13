@@ -316,3 +316,65 @@ module_fixture() {
     run profile_modules "$BATS_TEST_TMPDIR"
     [ "$status" -ne 0 ]
 }
+
+sample_module() {
+    ROOT="$BATS_TEST_TMPDIR/base"
+    sample="$ROOT/src/modules/sample-tool"
+    mkdir -p "$sample" "$ROOT/src/modules/helper"
+    touch "$sample/config.sample-tool.toml" "$ROOT/src/modules/helper/mise.toml"
+    ln -s "$sample/config.sample-tool.toml" "$BATS_TEST_TMPDIR/config.sample-tool.toml"
+    printf '%s\n' '#!/usr/bin/env bash' 'echo ran >>"$BATS_TEST_TMPDIR/runs"' 'exit "${TEST_STATUS:-0}"' >"$sample/install.sh"
+    chmod +x "$sample/install.sh"
+}
+
+@test "a new module reserves its name, resolves dependencies and installs once" {
+    sample_module
+    local pending=false changed=false
+    [ "$(available_modules)" = '["sample-tool"]' ]
+    run profile_repositories owner <<'JSON'
+[
+  {"owner":{"login":"owner"},"archived":false,"name":".dotfiles-profile-sample-tool"},
+  {"owner":{"login":"owner"},"archived":false,"name":".dotfiles-profile-other"}
+]
+JSON
+    [ "$status" -eq 0 ]
+    [ "$output" = owner/.dotfiles-profile-other ]
+    confirm() { return 0; }
+    run_step() { shift; "$@"; }
+    echo '["sample-tool"]' >"$BATS_TEST_TMPDIR/modules.json"
+    enable_profile "$BATS_TEST_TMPDIR" first "$rc"
+    enable_profile "$BATS_TEST_TMPDIR" second "$rc"
+    [ "$(edit_environment "$rc" read)" = '["first","sample-tool","second"]' ]
+    run_module_installers "$rc" '["first"]'
+    [ ! -e "$BATS_TEST_TMPDIR/runs" ]
+    changed=false
+    TEST_STATUS=10 run_module_installers "$rc" "$(edit_environment "$rc" read)"
+    [ "$changed" = true ]
+    [ "$(cat "$BATS_TEST_TMPDIR/runs")" = ran ]
+}
+
+@test "module installers handle no-op, decline and failure separately" {
+    sample_module
+    local pending=false changed=false
+    run_module_installers "$rc" '["sample-tool"]'
+    [ "$changed" = false ]
+    [ "$pending" = false ]
+    TEST_STATUS=20 run_module_installers "$rc" '["sample-tool"]'
+    [ "$pending" = true ]
+    export TEST_STATUS=7
+    run run_module_installers "$rc" '["sample-tool"]'
+    [ "$status" -ne 0 ]
+    [[ "$output" == *"sample-tool (exit 7)"* ]]
+}
+
+@test "discovery and installer dispatch reject symlinks outside Base" {
+    sample_module
+    mv "$sample/install.sh" "$BATS_TEST_TMPDIR/foreign"
+    ln -s "$BATS_TEST_TMPDIR/foreign" "$sample/install.sh"
+    run run_module_installers "$rc" '["sample-tool"]'
+    [ "$status" -ne 0 ]
+    [ ! -e "$BATS_TEST_TMPDIR/runs" ]
+    mv "$sample" "$BATS_TEST_TMPDIR/external"
+    ln -s "$BATS_TEST_TMPDIR/external" "$sample"
+    [ "$(available_modules)" = '[]' ]
+}
