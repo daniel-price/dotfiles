@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # @describe Send a desktop notification on Linux or macOS.
+# @flag -h --help Show help
 # @arg title! Notification title
 # @arg message! Notification body
 set -euo pipefail
@@ -10,7 +11,8 @@ source "$ROOT/src/lib/os.sh"
 
 main() {
     if [[ $# -eq 1 && ( $1 == -h || $1 == --help ) ]]; then
-        printf '%s\n' 'Usage: ,notify TITLE MESSAGE' 'Send a desktop notification on Linux or macOS.'
+        printf '%s\n' 'Usage: ,notify TITLE MESSAGE' \
+            'Send a desktop notification on Linux or macOS.' '' 'Options:' '  -h, --help  Show help'
         return 0
     fi
     if [[ $# -ne 2 ]]; then

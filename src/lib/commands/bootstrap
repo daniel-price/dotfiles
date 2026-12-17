@@ -2,11 +2,15 @@
 set -euo pipefail
 
 usage() {
-    printf '%s\n' 'Usage: ,dotfiles bootstrap [-v|--verbose] [--no-update|--help]' \
-        'Offer approved update, then provision Zsh, pinned tools and optional plugins.' \
-        '--verbose: show full third-party command output.' \
-        '--no-update: provision checked-out version without fetching (stage-zero handoff).' \
-        'Missing mise tools share one approval; other setup actions are approved separately.'
+    printf '%s\n' 'Usage: ,dotfiles bootstrap [options]' \
+        '' \
+        'Offer an update, then provision Zsh, pinned tools and optional plugins.' \
+        'Missing mise tools share one approval. Other setup actions are approved separately.' \
+        '' \
+        'Options:' \
+        '  -v, --verbose    Show full third-party command output' \
+        '      --no-update  Provision the checked-out version without fetching' \
+        '  -h, --help       Print help'
 }
 
 # The common help route requires neither Git nor setup libraries.

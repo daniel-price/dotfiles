@@ -9,6 +9,8 @@ ROOT = Path(__file__).resolve().parents[2]
 
 # Deliberate allowlist. Each entry must exit before doing setup, I/O or networking.
 COMMANDS = (
+    ("Copy standard input", "src/bin/,copy"),
+    ("Send a notification", "src/bin/,notify"),
     ("Copy file contents", "src/bin/,copy-from-path"),
     ("Terminate a port listener", "src/bin/,kill-port"),
     ("Dotfiles management", "src/bin/,dotfiles"),

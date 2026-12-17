@@ -7,12 +7,17 @@ warn() { printf '[warn] %s\n' "$*" >&2; }
 die() { printf '[error] %s\n' "$*" >&2; exit 1; }
 
 usage() {
-    printf '%s\n' 'Usage: ,dotfiles cleanup [--apply] [--remove-checkout] [--login-shell /absolute/path]' \
-        'Preview by default; --apply requires a terminal and individual approval.' \
+    printf '%s\n' 'Usage: ,dotfiles cleanup [options]' \
+        '' \
+        'Preview by default. Applying changes requires a terminal and individual approval.' \
         'Removes known dotfiles, optional components and approved shared tool versions.' \
-        '--remove-checkout: also offer to delete a clean, pushed ~/.dotfiles checkout.' \
-        '--login-shell: optionally change back to a shell you explicitly select.' \
-        'Does not purge system packages, unrelated files, credentials or dirty repositories.'
+        'Does not purge system packages, unrelated files, credentials or dirty repositories.' \
+        '' \
+        'Options:' \
+        '      --apply               Request approval to apply changes' \
+        '      --remove-checkout     Offer to remove a clean, pushed checkout' \
+        '      --login-shell <PATH>  Select a replacement login shell by absolute path' \
+        '  -h, --help                Print help'
 }
 
 # No realpath dependency: legacy targets can be broken, including intermediate

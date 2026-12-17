@@ -42,3 +42,10 @@ setup() {
   ' _ "$SRC/home/.config/zsh/completions.zsh"
   [ "$status" -eq 0 ]
 }
+
+@test "Zsh offers descriptions for both help spellings" {
+  run argc --argc-compgen zsh "" ,dotfiles -
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"--help:Show available commands and options"* ]]
+  [[ "$output" == *"-h:Show available commands and options"* ]]
+}
