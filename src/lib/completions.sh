@@ -8,16 +8,16 @@ _dotfiles_register_completions() {
         name=${file##*/}
         [[ -x "$file" && -f "$file" && "$name" != *[!a-z0-9,-]* ]] || continue
         names+=("$name")
-    done < <(command grep -lE '^# @(describe|cmd|flag|option|arg)( |$)' "$dir"/,* /dev/null)
+    done < <(command grep -lE '^# @(describe|cmd|flag|option|arg)( |$)' "$dir"/,*)
     if ((${#names[@]})); then
-        # Bash before 4.4 lacks the nosort completion option used by argc.
+        # macOS Bash 3.2 can close source <(...) before the generator writes.
+        local script
+        script=$(argc --argc-completions "$shell" "${names[@]}") || return 0
         if [[ $shell == bash ]] && ((BASH_VERSINFO[0] * 10 + BASH_VERSINFO[1] < 44)); then
-            # shellcheck disable=SC1090
-            source <(argc --argc-completions bash "${names[@]}" | sed 's/ -o nosort / /')
-        else
-            # shellcheck disable=SC1090
-            source <(argc --argc-completions "$shell" "${names[@]}")
+            # Older Bash versions lack the nosort completion option.
+            script=${script/ -o nosort / }
         fi
+        eval "$script"
     fi
 }
 
