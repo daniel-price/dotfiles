@@ -31,6 +31,16 @@ if _zsh_autosuggest_strategy_dotfiles_bookmarks 'z n'; then
   print -u2 'unexpected bookmark without a zoxide map'
   exit 1
 fi
+mkdir "$tmp_dir/bin"
+touch "$tmp_dir/bin/,opencode"
+chmod +x "$tmp_dir/bin/,opencode"
+path=("$tmp_dir/bin" $path)
+_zsh_autosuggest_strategy_dotfiles_opencode ',opencode -'
+[[ "$suggestion" == ',opencode -c' ]]
+if _zsh_autosuggest_strategy_dotfiles_opencode ',opencode -s'; then
+  exit 1
+fi
+
 cat >"$tmp_dir/fake-plugin.zsh" <<'PLUGIN'
 typeset -g _DOTFILES_AUTOSUGGESTIONS_LOADED=yes
 _zsh_autosuggest_start() { :; }
@@ -38,7 +48,7 @@ PLUGIN
 DOTFILES_ZSH_AUTOSUGGESTIONS_FILE="$tmp_dir/fake-plugin.zsh"
 source "$root/src/home/.config/zsh/autosuggestions.zsh"
 [[ "${_DOTFILES_AUTOSUGGESTIONS_LOADED:-}" == yes ]] || exit 1
-[[ "${(j:,:)ZSH_AUTOSUGGEST_STRATEGY}" == dotfiles_bookmarks,history ]] || exit 1
+[[ "${(j:,:)ZSH_AUTOSUGGEST_STRATEGY}" == dotfiles_bookmarks,dotfiles_opencode,history ]] || exit 1
 _DOTFILES_AUTOSUGGESTIONS_LOADED=no
 source "$root/src/home/.config/zsh/autosuggestions.zsh"
 [[ "$_DOTFILES_AUTOSUGGESTIONS_LOADED" == no ]] || exit 1
