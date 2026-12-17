@@ -112,3 +112,39 @@ SH
   [ "$status" -eq 0 ]
   [ "$output" = plain ]
 }
+
+@test "main and master save topic work and sync the local default branch" {
+  git branch -D trunk
+  for alias_name in main master; do
+    echo "$alias_name" >work
+    git "$alias_name"
+    [ "$(git branch --show-current)" = trunk ]
+    [ "$(git rev-parse HEAD)" = "$(git rev-parse origin/trunk)" ]
+    [ "$(git show topic:work)" = "$alias_name" ]
+    git commit -qm local --allow-empty
+    git switch -q topic
+  done
+}
+
+@test "rsom keeps staged and unstaged changes while rhom discards both" {
+  echo committed >work
+  git acm committed
+  echo edited >>work
+  git rsom
+  [ "$(git rev-parse HEAD)" = "$(git rev-parse origin/trunk)" ]
+  [ "$(git show :work)" = committed ]
+  grep -q edited work
+  git rhom
+  [ "$(git branch --show-current)" = topic ]
+  [ ! -e work ]
+  [ -z "$(git status --porcelain)" ]
+}
+
+@test "failed fetch stops main before saving or switching" {
+  git remote set-url origin "$BATS_TEST_TMPDIR/missing"
+  echo pending >work
+  run git main
+  [ "$status" -ne 0 ]
+  [ "$(git branch --show-current)" = topic ]
+  [ "$(git status --porcelain)" = "?? work" ]
+}

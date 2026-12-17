@@ -79,6 +79,10 @@
     amend = commit --amend -m
     # Use the cached origin default branch; do not guess if it is unknown.
     default-branch = !,git-default-branch
+    main = !,git-reset-default main
+    master = main
+    rhom = !,git-reset-default hard
+    rsom = !,git-reset-default soft
     dm = !,git-dm
     la = "!git config --get-regexp '^alias\\.'"
     find = "!f() { git ls-files | grep -i -- \"$@\"; }; f"

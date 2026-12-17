@@ -2,6 +2,12 @@
 
 The [Zsh configuration](../../.config/zsh/zshrc) activates mise, loads reviewed aliases and configures zoxide. Optional software is selected through [mise machine modules](mise-modules.md), without a custom Zsh profile loader.
 
+## Git aliases
+
+- `git main` and `git master` save changes as a WIP commit, switch to the local default branch, hard-reset it to the fetched origin default and pull. Local-only commits on the default branch (including WIP saved there) leave the branch history. Use `git reflog` to recover them.
+- `git rsom` soft-resets the current branch to the fetched origin default, preserving the index and working tree.
+- `git rhom` hard-resets the current branch to the same target. **Unsaved tracked changes are lost.**
+
 ## Clipboard
 
 ```sh
