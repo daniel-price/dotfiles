@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # @describe Copy a file's contents from an explicit path or recent Zellij scrollback.
+# @flag -h --help Show help
 # @flag --last Use the newest detected path without prompting
 # @arg file Optional file to copy
 set -euo pipefail
@@ -16,7 +17,10 @@ main() {
             printf '%s\n' 'Usage: ,copy-from-path [FILE | --last]' \
                 'Copy file contents to the system clipboard.' \
                 'Without FILE, find readable files in recent Zellij scrollback; choose if multiple.' \
-                '--last selects the most recently printed readable path.'
+                '' \
+                'Options:' \
+                '      --last  Use the newest detected path without prompting' \
+                '  -h, --help  Show help'
             return 0
         fi
         ;;

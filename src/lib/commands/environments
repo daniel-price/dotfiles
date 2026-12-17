@@ -428,9 +428,12 @@ main() {
         case "$arg" in
         -v | --verbose) DOTFILES_VERBOSE=true ;;
         -h | --help)
-            printf '%s\n' "Usage: ,dotfiles $mode [-v|--verbose]" \
+            printf '%s\n' "Usage: ,dotfiles $mode [options]" \
                 "$description" \
-                '--verbose: show full third-party command output.'
+                '' \
+                'Options:' \
+                '  -v, --verbose  Show full third-party command output' \
+                '  -h, --help     Print help'
             return
             ;;
         *) die 'Unexpected argument. Use --help.' ;;

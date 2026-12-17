@@ -1,24 +1,25 @@
 #!/usr/bin/env bash
 # @describe Manage this dotfiles installation.
+# @flag -h --help Show available commands and options
 set -euo pipefail
 
 # argc reads these handlers for completion only. Dispatch directly so a fresh
 # install and cleanup both work without argc or Git.
 # @cmd Update and provision this machine
-# @flag -v --verbose Show full command output
+# @flag -v --verbose Show full third-party command output
 # @flag --no-update Provision the checked-out version without fetching
 bootstrap() {
     exec /bin/bash "$commands/bootstrap" "$@"
 }
 
 # @cmd Select GitHub profiles and their dependencies
-# @flag -v --verbose Show full command output
+# @flag -v --verbose Show full third-party command output
 profiles() {
     exec /bin/bash "$commands/environments" profiles "$@"
 }
 
 # @cmd Select optional modules independently
-# @flag -v --verbose Show full command output
+# @flag -v --verbose Show full third-party command output
 modules() {
     exec /bin/bash "$commands/environments" modules "$@"
 }
@@ -26,7 +27,7 @@ modules() {
 # @cmd Preview or apply an installation reset
 # @flag --apply Request approval to apply changes
 # @flag --remove-checkout Offer to remove a clean, pushed checkout
-# @option --login-shell <PATH> Select a replacement login shell
+# @option --login-shell <PATH> Select a replacement login shell by absolute path
 cleanup() {
     exec /bin/bash "$commands/cleanup" "$@"
 }
@@ -44,10 +45,16 @@ main() {
     case "${1:-}" in
     '' | -h | --help)
         printf '%s\n' 'Usage: ,dotfiles <command> [options]' \
+            '' \
+            'Commands:' \
             '  bootstrap  Update and provision this machine' \
             '  profiles   Select GitHub profiles and their dependencies' \
             '  modules    Select optional modules independently' \
             '  cleanup    Preview or apply an installation reset' \
+            '' \
+            'Options:' \
+            '  -h, --help  Show available commands and options' \
+            '' \
             'Run ,dotfiles <command> --help for details.'
         ;;
     bootstrap | profiles | modules | cleanup)

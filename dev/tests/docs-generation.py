@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Regression checks for references generated directly from configuration."""
 
+import json
 from pathlib import Path
 import sys
 import subprocess
@@ -89,6 +90,30 @@ assert "Usage: ,opencode " in cli_page
 assert "ANTHROPIC_API_KEY" in cli_page
 assert "## Cleanup" in cli_page
 assert "No secrets" not in cli_page
+# Standalone help must work before argc is installed. Check its option rows
+# against the same metadata that drives completion and the published reference.
+def check_descriptions(path, command, *args):
+    output = cli.help_text(ROOT, path, *args)
+    rows = [" ".join(line.split()) for line in output.splitlines()]
+    for option in command["flag_options"]:
+        if option["id"] == "version" and "--version" not in output:  # Implicit argc flag.
+            continue
+        names = [option[key] for key in ("short_name", "long_name") if option.get(key)]
+        label = ", ".join(names)
+        for value in option["notations"]:
+            label += f" <{value}>"
+        description = option["describe"]
+        assert description and f"{label} {description}" in rows, (path, args, label, output)
+    for sub in command.get("subcommands", []):
+        assert f'{sub["name"]} {sub["describe"]}' in rows
+        check_descriptions(path, sub, *args, sub["name"])
+
+
+for name in (",dotfiles", ",copy", ",copy-from-path", ",notify"):
+    path = f"src/bin/{name}"
+    metadata = subprocess.check_output(["argc", "--argc-export", str(ROOT / path)])
+    check_descriptions(path, json.loads(metadata))
+
 with tempfile.TemporaryDirectory() as temporary:
     root = Path(temporary)
     fixture = root / "demo.sh"

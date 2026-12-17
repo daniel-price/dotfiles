@@ -59,3 +59,11 @@ bash dev/scripts/install-docs-deps.sh
 bash dev/scripts/run-mise.sh install argc
 bash dev/scripts/build-docs.sh
 ```
+
+## Command help and completion
+
+Use a short verb phrase for each argc flag or command description. Group short
+and long flags on one line in `--help`, for example `-h, --help  Show help`.
+Keep standalone help usable before installation. Run
+`python3 dev/tests/docs-generation.py` with argc on your PATH to check that
+the descriptions match the generated command reference.
