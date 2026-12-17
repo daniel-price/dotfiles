@@ -8,7 +8,7 @@ _dotfiles_register_completions() {
         name=${file##*/}
         [[ -x "$file" && -f "$file" && "$name" != *[!a-z0-9,-]* ]] || continue
         names+=("$name")
-    done < <(command grep -lE '^# @(describe|cmd|flag|option|arg)( |$)' "$dir"/,*)
+    done < <(command grep -lE '^# @(describe|cmd|flag|option|arg)( |$)' "$dir"/,* /dev/null)
     if ((${#names[@]})); then
         # Bash before 4.4 lacks the nosort completion option used by argc.
         if [[ $shell == bash ]] && ((BASH_VERSINFO[0] * 10 + BASH_VERSINFO[1] < 44)); then

@@ -27,11 +27,13 @@ setup() {
   cp "$SRC/lib/completions.sh" "$BATS_TEST_TMPDIR/lib/"
   printf '# @describe Example\nexit 42\n' >"$BATS_TEST_TMPDIR/bin/,example"
   chmod +x "$BATS_TEST_TMPDIR/bin/,example"
-  run bash -c 'source "$1" && complete -p ,example' _ "$BATS_TEST_TMPDIR/lib/completions.sh"
+  run bash -xc 'source "$1" && complete -p ,example' _ "$BATS_TEST_TMPDIR/lib/completions.sh"
+  echo "$output"
   [ "$status" -eq 0 ]
 }
 
 @test "Zsh registers annotated commands and preserves manual completions" {
+  command -v zsh >/dev/null || skip "Zsh is not installed"
   run zsh -fc '
     autoload -Uz compinit
     compinit -D
