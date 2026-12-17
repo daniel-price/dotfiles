@@ -8,6 +8,17 @@ _dotfiles_until_failure() {
 _dotfiles_wt() {
   _arguments '1:new branch name:'
 }
+_dotfiles_opencode() {
+  _arguments \
+    '(-c --continue -s --session)'{-c,--continue}'[resume the last session]' \
+    '(-c --continue -s --session)'{-s,--session}'[resume a specific session]:session ID:' \
+    '--profile-dir[use a profile]:profile directory:_directories' \
+    '--project[select a checkout]:project directory:_directories' \
+    '*--credential-env[pass a credential by name]:variable:(ANTHROPIC_API_KEY OPENAI_API_KEY OPENROUTER_API_KEY)' \
+    '--dry-run[preview the launch]' \
+    '(- *)'{-h,--help}'[show help]'
+}
+compdef _dotfiles_opencode ,opencode
 compdef _dotfiles_repeat ,repeat
 compdef _dotfiles_until_failure ,until-failure
 compdef _dotfiles_wt ,wt

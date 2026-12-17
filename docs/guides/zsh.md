@@ -20,6 +20,8 @@ Use `z nvim-plugins` and `z mason-plugins` to jump to Neovim directories. Other 
 
 The optional [zsh-autosuggestions](https://github.com/zsh-users/zsh-autosuggestions) plugin shows suggested commands in muted text. Typing `z n` suggests `z nvim-plugins` when the directory exists. If there is no matching bookmark, it suggests from command history. Press **Right Arrow** (or **End**) to accept and **Enter** to execute.
 
+With the OpenCode module enabled, type `,opencode -` and press **Right Arrow** to accept `,opencode -c` (resume the last session). Press **Tab** to list flags even without the autosuggestions plugin.
+
 Bootstrap offers a **commit-pinned Git checkout** at `~/.local/share/dotfiles/zsh-autosuggestions`. Preview or approve it separately:
 
 ```sh
