@@ -24,6 +24,12 @@ bash ~/.dotfiles/src/bin/,dotfiles bootstrap --no-update
 
 For an older installation, follow the [one-time upgrade](docs/getting-started/index.md#one-time-upgrade).
 
+Press Tab after `,dotfiles ` or `,dotfiles bootstrap --` in Zsh. New executable
+comma commands in `src/bin` with argc annotations are picked up in new shells.
+
+For Bash, put `~/.dotfiles/src/bin` and `argc` on your PATH, then add
+`source ~/.dotfiles/src/lib/completions.sh` to `~/.bashrc`.
+
 ## Development
 
 ```sh
