@@ -9,7 +9,10 @@ main() {
     case "$mode" in
     regular) ;;
     security) flags+=(--security-only) ;;
-    *) printf 'Usage: %s regular|security [--verify]\n' "$0" >&2; return 2 ;;
+    *)
+        printf 'Usage: %s regular|security [--verify]\n' "$0" >&2
+        return 2
+        ;;
     esac
     cd "$ROOT"
     case "${2:-}" in

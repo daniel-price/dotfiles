@@ -8,7 +8,10 @@ main() {
     case "$mode" in
     regular) title='Update reviewed APT package pins' ;;
     security) title='Update Ubuntu security package pins' ;;
-    *) printf 'Usage: %s regular|security\n' "$0" >&2; return 2 ;;
+    *)
+        printf 'Usage: %s regular|security\n' "$0" >&2
+        return 2
+        ;;
     esac
     cd "$ROOT"
     git diff --quiet -- "$file" && return 0
@@ -33,12 +36,13 @@ main() {
     else
         git fetch origin "refs/heads/$branch"
         [[ "$(git rev-parse "FETCH_HEAD:$file")" == "$hash" &&
-            "$(git diff --name-only HEAD FETCH_HEAD)" == "$file" ]] || {
+        "$(git diff --name-only HEAD FETCH_HEAD)" == "$file" ]] || {
             printf 'Existing branch %s has different pins; refusing to overwrite.\n' "$branch" >&2
             return 1
         }
     fi
-    body=$(cat <<'BODY'
+    body=$(
+        cat <<'BODY'
 Generated from currently published Launchpad binaries. Ordinary releases must be at least seven days old; Ubuntu security-pocket publications are eligible immediately.
 
 ### Checks run
