@@ -59,6 +59,7 @@ mise_supports_dot() {
 # via PATH (see the mise package preview). Authenticate on the original terminal
 # before starting Gum, then disallow later password prompts during the step.
 # The wrapper is private, temporary and scoped to this one approved invocation.
+# Refresh APT only when mise actually requests an APT install, not for Flatpak.
 install_reviewed_packages() (
     local platform=$1 mise=$2 sudo_path scratch
     if [[ "$platform" != debian ]]; then
@@ -89,10 +90,37 @@ install_reviewed_packages() (
     trap 'rm -rf -- "$scratch"' EXIT
     cat >"$scratch/sudo" <<'SUDO' || return 1
 #!/usr/bin/env bash
+# Use the same noninteractive sudo for the refresh and the package installation.
+# Reuse a successful explicit refresh performed by mise (e.g. for a new source).
+case "${1:-}" in
+apt | apt-get | */apt | */apt-get)
+    for arg in "$@"; do
+        case "$arg" in
+        update)
+            "$DOTFILES_PACKAGE_SUDO" -n "$@" || exit $?
+            : >"$DOTFILES_APT_REFRESHED"
+            exit $?
+            ;;
+        install)
+            if [[ ! -f "$DOTFILES_APT_REFRESHED" ]]; then
+                printf '%s\n' 'Refreshing APT package index before installation.'
+                "$DOTFILES_PACKAGE_SUDO" -n apt-get update -o APT::Update::Error-Mode=any || {
+                    printf '%s\n' 'APT index refresh failed; package installation skipped.' >&2
+                    exit 1
+                }
+                : >"$DOTFILES_APT_REFRESHED" || exit 1
+            fi
+            break
+            ;;
+        esac
+    done
+    ;;
+esac
 exec "$DOTFILES_PACKAGE_SUDO" -n "$@"
 SUDO
     chmod 700 "$scratch/sudo" || return 1
 
     run_step 'Installing OS packages' env DOTFILES_PACKAGE_SUDO="$sudo_path" \
+        DOTFILES_APT_REFRESHED="$scratch/apt-refreshed" \
         PATH="$scratch:$PATH" "$mise" -C / bootstrap packages apply --yes
 )

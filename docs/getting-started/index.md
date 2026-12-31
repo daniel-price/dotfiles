@@ -20,7 +20,11 @@ change, is shown explicitly in the bootstrap summary; rerun after resolving it.
 
 See the [generated tool and package inventory](../guides/tools.md#platform-packages)
 for the applications provisioned by bootstrap. Required package managers and
-sources must be available before installing the reviewed packages.
+sources must be available before installing the reviewed packages. After approval,
+Linux bootstrap refreshes the APT package index before installing missing APT
+packages (including with `--no-update`). If the refresh fails, installation stops.
+A Flatpak-only install or a run with no missing packages does not refresh APT;
+bootstrap does not run `apt upgrade`.
 
 ## One-time upgrade
 

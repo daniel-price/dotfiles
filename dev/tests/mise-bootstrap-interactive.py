@@ -40,9 +40,17 @@ with tempfile.TemporaryDirectory(prefix="dotfiles-mise-native-") as scratch:
     log = base / "mise.log"
     log.touch()
 
+    sudo_log = base / "sudo.log"
+    sudo_log.touch()
     fake_sudo = bin_dir / "sudo"
     fake_sudo.write_text("""#!/usr/bin/env bash
-[[ "$*" == "-n -v" ]] || exit 90
+[[ "$*" != "-n -v" ]] || exit 0
+printf '%s\\n' "$*" >> "$MOCK_SUDO_LOG"
+case "$*" in
+  "-n apt-get update"*) [[ ! -e "$MOCK_STATE/fail-apt-refresh" ]] ;;
+  "-n apt-get install -y zsh ghostty" | "-n apt install -y wl-clipboard") exit 0 ;;
+  *) exit 90 ;;
+esac
 """)
     fake_sudo.chmod(0o755)
 
@@ -83,7 +91,7 @@ case "$*" in
   "bootstrap packages status --missing")
     [[ -e "$MOCK_STATE/zsh" && -e "$MOCK_STATE/ghostty" ]] || exit 1
     if [[ "$MOCK_LINUX" == 1 ]]; then
-      [[ -e "$MOCK_STATE/wl-clipboard" ]] || exit 1
+      [[ -e "$MOCK_STATE/wl-clipboard" && -e "$MOCK_STATE/bitwarden" ]] || exit 1
     fi
     ;;
   "bootstrap packages apply --dry-run")
@@ -94,10 +102,18 @@ case "$*" in
   "bootstrap packages apply --yes")
     echo 'raw package output'
     echo 'raw package diagnostic' >&2
-    touch "$MOCK_STATE/zsh" "$MOCK_STATE/ghostty"
     if [[ "$MOCK_LINUX" == 1 ]]; then
-      touch "$MOCK_STATE/wl-clipboard"
+      if [[ ! -e "$MOCK_STATE/zsh" || ! -e "$MOCK_STATE/ghostty" || ! -e "$MOCK_STATE/wl-clipboard" ]]; then
+        if [[ -e "$MOCK_STATE/refresh-from-mise" ]]; then
+          sudo apt-get update || exit $?
+        fi
+        sudo apt-get install -y zsh ghostty || exit $?
+        sudo apt install -y wl-clipboard || exit $?
+        touch "$MOCK_STATE/wl-clipboard"
+      fi
+      touch "$MOCK_STATE/bitwarden"
     fi
+    touch "$MOCK_STATE/zsh" "$MOCK_STATE/ghostty"
     ;;
   "bootstrap repos apply --dry-run") echo 'raw repository preview'; exit 0 ;;
   "bootstrap repos apply --yes")
@@ -228,14 +244,14 @@ esac
 
     log_dir = home / ".local/state/dotfiles/logs"
     env = dict(os.environ, HOME=str(home), XDG_STATE_HOME=str(home / ".local/state"), PATH=str(bin_dir) + ":/usr/bin:/bin",
-               MOCK_STATE=str(state), MOCK_LOG=str(log),
+               MOCK_STATE=str(state), MOCK_LOG=str(log), MOCK_SUDO_LOG=str(sudo_log),
                MOCK_LINUX="1" if platform.system() == "Linux" else "0",
                MOCK_DOT_SOURCE=str(ROOT / "src/home/.zshrc"),
                MOCK_ZELLIJ_SOURCE=str(ROOT / "src/home/.config" / "zellij" / "config.kdl"),
                MOCK_GHOSTTY_SOURCE=str(ROOT / "src/home/.config" / "ghostty" / "config"),
                MOCK_TOOL_ROWS=tool_rows, MOCK_TOOL_PINS=tool_pins)
 
-    def run(*answers):
+    def run(*answers, step_failure=False):
         prior_logs = set(log_dir.glob("bootstrap-*"))
         if not answers:
             result = subprocess.run(["bash", str(SCRIPT), "bootstrap", "--no-update"], cwd=base, env=env,
@@ -261,6 +277,9 @@ esac
             assert lines[-2:] == [summary, log_line], result.stdout
             assert lines.count(summary) == 1 and lines.count(log_line) == 1, result.stdout
             lines = lines[:-2]
+            if step_failure:
+                # A failed package step intentionally displays its raw diagnostics.
+                lines = lines[:next(i for i, line in enumerate(lines) if line.startswith("  Error output"))]
         else:
             assert not any(line.startswith("✗ Bootstrap failed") for line in lines), result.stdout
         for line in lines:
@@ -286,6 +305,21 @@ esac
     assert not any("dot apply --yes" in line for line in log.read_text().splitlines())
     assert not any("bootstrap packages apply --yes" in line for line in log.read_text().splitlines()), "Declining package consent must never install Ghostty or its PPA"
 
+    assert sudo_log.read_text() == "", "Declining must not refresh APT"
+    refresh = "-n apt-get update -o APT::Update::Error-Mode=any"
+    apt_installs = ["-n apt-get install -y zsh ghostty", "-n apt install -y wl-clipboard"]
+
+    if platform.system() == "Linux":
+        # Stale or unreachable package sources must not permit an installation.
+        (state / "fail-apt-refresh").touch()
+        failed_refresh = run(Deny(), Confirm(), step_failure=True)
+        assert failed_refresh.returncode != 0, failed_refresh.stdout
+        assert "APT index refresh failed" in failed_refresh.diagnostics, failed_refresh.diagnostics
+        assert sudo_log.read_text().splitlines() == [refresh]
+        assert not (state / "zsh").exists()
+        (state / "fail-apt-refresh").unlink()
+        sudo_log.write_text("")
+
     # Already installed tools are neither offered nor reinstalled.
     existing = f"argc@{pins['argc']}"
     (state / existing).touch()
@@ -297,6 +331,9 @@ esac
     assert (state / "zsh").exists() and (state / "ghostty").exists() and (state / f"neovim@{pins['neovim']}").exists() and (state / f"zoxide@{pins['zoxide']}").exists(), (approved.stdout, log.read_text(), list(state.iterdir()), pins)
     if platform.system() == "Linux":
         assert (state / "wl-clipboard").exists(), approved.stdout
+        assert sudo_log.read_text().splitlines() == [refresh, *apt_installs]
+    else:
+        assert sudo_log.read_text() == "", "macOS must never refresh APT"
     assert all((state / f"{name}@{version}").exists() for name, version in pins.items())
     assert not any(line.endswith(f"install {existing}") for line in log.read_text().splitlines())
     assert target.is_symlink() and target.resolve() == (ROOT / "src/home/.zshrc").resolve()
@@ -340,7 +377,9 @@ esac
     zoxide_before_repeat = sum(line.endswith(f"install zoxide@{pins['zoxide']}") for line in calls)
     # Simulate a tool removed between runs; noninteractive bootstrap must skip it.
     (state / f"zellij@{pins['zellij']}").unlink()
+    before_repeat_sudo = sudo_log.read_text()
     repeated = run()
+    assert sudo_log.read_text() == before_repeat_sudo, "No missing OS packages must not refresh APT"
     assert repeated.returncode == 0, repeated.stdout
     assert "Dotfiles: ok" in repeated.stdout
     assert "✓ Applying ~/" not in repeated.stdout, repeated.stdout
@@ -358,6 +397,24 @@ esac
     assert (state / f"zellij@{pins['zellij']}").exists()
     assert "Bootstrap complete" in final.stdout
     assert all((state / f"{name}@{version}").exists() for name, version in pins.items())
+
+    if platform.system() == "Linux":
+        # A missing Flatpak on its own must not refresh the APT index.
+        (state / "bitwarden").unlink()
+        before_sudo = sudo_log.read_text()
+        flatpak_only = run(Confirm(), Deny(), Deny(), Deny(), Deny())
+        assert flatpak_only.returncode == 0, flatpak_only.stdout
+        assert (state / "bitwarden").exists()
+        assert sudo_log.read_text() == before_sudo
+
+        # If mise already refreshed the index when setting up a source, reuse it.
+        (state / "wl-clipboard").unlink()
+        (state / "refresh-from-mise").touch()
+        before_sudo = len(sudo_log.read_text().splitlines())
+        refreshed_by_mise = run(Confirm(), Deny(), Deny(), Deny(), Deny())
+        assert refreshed_by_mise.returncode == 0, refreshed_by_mise.stdout
+        assert sudo_log.read_text().splitlines()[before_sudo:] == ["-n apt-get update", *apt_installs]
+        (state / "refresh-from-mise").unlink()
 
     # Prompt is offered separately, after machine tools, with one approval.
     prompt_target = home / ".local/share/dotfiles/powerlevel10k"
