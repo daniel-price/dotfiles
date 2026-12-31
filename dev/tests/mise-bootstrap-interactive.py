@@ -5,6 +5,8 @@ import platform
 import pty
 import re
 import subprocess
+import sys
+import tomllib
 import tempfile
 from pathlib import Path
 
@@ -40,6 +42,38 @@ with tempfile.TemporaryDirectory(prefix="dotfiles-mise-native-") as scratch:
     log = base / "mise.log"
     log.touch()
 
+    reviewed = tomllib.loads((ROOT / "src/mise.toml").read_text())["bootstrap"]["packages"]
+    apt_pins = {key.removeprefix("apt:"): entry["version"]
+                for key, entry in reviewed.items() if key.startswith("apt:")}
+    os_release = base / "os-release"
+    os_release.write_text("ID=pop\nUBUNTU_CODENAME=noble\n")
+    # Simulate the real target even when running the offline fixture on Debian.
+    fake_python = bin_dir / "python3"
+    fake_python.write_text("""#!/usr/bin/env bash
+if [[ "$1" == */apt_packages.py ]]; then
+  exec "$MOCK_REAL_PYTHON" "$@" --os-release "$MOCK_OS_RELEASE"
+fi
+exec "$MOCK_REAL_PYTHON" "$@"
+""")
+    fake_python.chmod(0o755)
+    fake_dpkg = bin_dir / "dpkg"
+    fake_dpkg.write_text("""#!/usr/bin/env bash
+if [[ "$*" == "--print-architecture" ]]; then echo amd64; exit 0; fi
+exec /usr/bin/dpkg "$@"
+""")
+    fake_dpkg.chmod(0o755)
+    fake_dpkg_query = bin_dir / "dpkg-query"
+    fake_dpkg_query.write_text("""#!/usr/bin/env bash
+name="${!#}"
+if [[ -f "$MOCK_STATE/$name" ]]; then
+  printf 'ii \\t%s\\n' "$(cat "$MOCK_STATE/$name")"
+else
+  printf 'dpkg-query: no packages found matching %s\\n' "$name" >&2
+  exit 1
+fi
+""")
+    fake_dpkg_query.chmod(0o755)
+
     sudo_log = base / "sudo.log"
     sudo_log.touch()
     fake_sudo = bin_dir / "sudo"
@@ -47,8 +81,10 @@ with tempfile.TemporaryDirectory(prefix="dotfiles-mise-native-") as scratch:
 [[ "$*" != "-n -v" ]] || exit 0
 printf '%s\\n' "$*" >> "$MOCK_SUDO_LOG"
 case "$*" in
-  "-n apt-get update"*) [[ ! -e "$MOCK_STATE/fail-apt-refresh" ]] ;;
-  "-n apt-get install -y zsh ghostty" | "-n apt install -y wl-clipboard") exit 0 ;;
+  "-n apt-get update"* | "-n apt-get -o APT::Update::Error-Mode=any update") [[ ! -e "$MOCK_STATE/fail-apt-refresh" ]] ;;
+  "-n apt-get -o APT::Get::allow-downgrades=false install -y "* | "-n apt -o APT::Get::allow-downgrades=false install -y "*)
+    [[ ! -e "$MOCK_STATE/fail-apt-install" ]] ;;
+
   *) exit 90 ;;
 esac
 """)
@@ -87,11 +123,25 @@ if [[ "$1" == --version ]]; then echo '2026.11.9 fake'; exit 0; fi
 printf '%s|%s\\n' "$MISE_GLOBAL_CONFIG_FILE" "$*" >> "$MOCK_LOG"
 [[ "$1" == -C && "$2" == / ]] || exit 20
 shift 2
+missing_apt() {
+    "$MOCK_REAL_PYTHON" - "$MISE_GLOBAL_CONFIG_FILE" "$MOCK_STATE" <<'PYTHON'
+import sys, tomllib
+from pathlib import Path
+state = Path(sys.argv[2])
+for key, entry in tomllib.loads(Path(sys.argv[1]).read_text())["bootstrap"]["packages"].items():
+    if key.startswith("apt:"):
+        name = key.removeprefix("apt:")
+        current = state / name
+        if not current.exists() or current.read_text().strip() != entry["version"]:
+            print(name + "=" + entry["version"])
+PYTHON
+}
 case "$*" in
   "bootstrap packages status --missing")
-    [[ -e "$MOCK_STATE/zsh" && -e "$MOCK_STATE/ghostty" ]] || exit 1
     if [[ "$MOCK_LINUX" == 1 ]]; then
-      [[ -e "$MOCK_STATE/wl-clipboard" && -e "$MOCK_STATE/bitwarden" ]] || exit 1
+      [[ -z "$(missing_apt)" && -e "$MOCK_STATE/bitwarden" ]] || exit 1
+    else
+      [[ -e "$MOCK_STATE/zsh" && -e "$MOCK_STATE/ghostty" ]] || exit 1
     fi
     ;;
   "bootstrap packages apply --dry-run")
@@ -103,17 +153,25 @@ case "$*" in
     echo 'raw package output'
     echo 'raw package diagnostic' >&2
     if [[ "$MOCK_LINUX" == 1 ]]; then
-      if [[ ! -e "$MOCK_STATE/zsh" || ! -e "$MOCK_STATE/ghostty" || ! -e "$MOCK_STATE/wl-clipboard" ]]; then
+      missing=$(missing_apt) || exit $?
+      if [[ -n "$missing" ]]; then
+        specs=()
+        while IFS= read -r spec; do specs+=("$spec"); done <<< "$missing"
         if [[ -e "$MOCK_STATE/refresh-from-mise" ]]; then
           sudo apt-get update || exit $?
         fi
-        sudo apt-get install -y zsh ghostty || exit $?
-        sudo apt install -y wl-clipboard || exit $?
-        touch "$MOCK_STATE/wl-clipboard"
+        sudo apt-get install -y "${specs[0]}" || exit $?
+        if (( ${#specs[@]} > 1 )); then
+          sudo apt install -y "${specs[@]:1}" || exit $?
+        fi
+        for spec in "${specs[@]}"; do
+          printf '%s\\n' "${spec#*=}" > "$MOCK_STATE/${spec%%=*}"
+        done
       fi
       touch "$MOCK_STATE/bitwarden"
+    else
+      touch "$MOCK_STATE/zsh" "$MOCK_STATE/ghostty"
     fi
-    touch "$MOCK_STATE/zsh" "$MOCK_STATE/ghostty"
     ;;
   "bootstrap repos apply --dry-run") echo 'raw repository preview'; exit 0 ;;
   "bootstrap repos apply --yes")
@@ -246,6 +304,7 @@ esac
     env = dict(os.environ, HOME=str(home), XDG_STATE_HOME=str(home / ".local/state"), PATH=str(bin_dir) + ":/usr/bin:/bin",
                MOCK_STATE=str(state), MOCK_LOG=str(log), MOCK_SUDO_LOG=str(sudo_log),
                MOCK_LINUX="1" if platform.system() == "Linux" else "0",
+               MOCK_REAL_PYTHON=sys.executable, MOCK_OS_RELEASE=str(os_release),
                MOCK_DOT_SOURCE=str(ROOT / "src/home/.zshrc"),
                MOCK_ZELLIJ_SOURCE=str(ROOT / "src/home/.config" / "zellij" / "config.kdl"),
                MOCK_GHOSTTY_SOURCE=str(ROOT / "src/home/.config" / "ghostty" / "config"),
@@ -307,7 +366,10 @@ esac
 
     assert sudo_log.read_text() == "", "Declining must not refresh APT"
     refresh = "-n apt-get update -o APT::Update::Error-Mode=any"
-    apt_installs = ["-n apt-get install -y zsh ghostty", "-n apt install -y wl-clipboard"]
+    apt_get_install = "-n apt-get -o APT::Get::allow-downgrades=false install -y "
+    apt_install = "-n apt -o APT::Get::allow-downgrades=false install -y "
+    specs = [f"{name}={version}" for name, version in apt_pins.items()]
+    apt_installs = [apt_get_install + specs[0], apt_install + " ".join(specs[1:])]
 
     if platform.system() == "Linux":
         # Stale or unreachable package sources must not permit an installation.
@@ -358,8 +420,14 @@ esac
     ), calls
     assert any(line.endswith(f"install zoxide@{pins['zoxide']}") for line in calls), calls
     assert any(line.endswith(f"install neovim@{pins['neovim']}") for line in calls), calls
-    assert all(line.startswith(str(ROOT / "src/mise.toml") + "|-C /")
-               for line in calls if "bootstrap repos" not in line), calls
+    def reviewed_config_call(line):
+        config, args = line.split("|", 1)
+        if platform.system() == "Linux" and args.startswith("-C / bootstrap packages "):
+            path = Path(config)
+            return path.name == "mise.toml" and path.parent.name.startswith("dotfiles-apt-plan.")
+        return line.startswith(str(ROOT / "src/mise.toml") + "|-C /")
+
+    assert all(reviewed_config_call(line) for line in calls if "bootstrap repos" not in line), calls
     optional_repo_manifests = (
         str(ROOT / "src/lib/setup/prompt.toml"),
         str(ROOT / "src/lib/setup/autosuggestions.toml"),
@@ -413,8 +481,43 @@ esac
         before_sudo = len(sudo_log.read_text().splitlines())
         refreshed_by_mise = run(Confirm(), Deny(), Deny(), Deny(), Deny())
         assert refreshed_by_mise.returncode == 0, refreshed_by_mise.stdout
-        assert sudo_log.read_text().splitlines()[before_sudo:] == ["-n apt-get update", *apt_installs]
+        assert sudo_log.read_text().splitlines()[before_sudo:] == [
+            "-n apt-get -o APT::Update::Error-Mode=any update", apt_get_install + f"wl-clipboard={apt_pins['wl-clipboard']}"
+        ]
         (state / "refresh-from-mise").unlink()
+
+        # A security update already installed remains unchanged and unprompted.
+        (state / "sqlite3").write_text("99.0\n")
+        before_sudo = sudo_log.read_text()
+        newer = run()
+        assert newer.returncode == 0, newer.stdout
+        assert "Keeping sqlite3 99.0" in newer.diagnostics
+        assert sudo_log.read_text() == before_sudo
+        assert (state / "sqlite3").read_text() == "99.0\n"
+
+        # An older version can move to the reviewed pin, only after approval.
+        (state / "sqlite3").write_text("1.0\n")
+        old_pin = run(Deny(), Deny(), Deny(), Deny(), Deny())
+        assert old_pin.returncode == 0, old_pin.stdout
+        assert (state / "sqlite3").read_text() == "1.0\n"
+        assert sudo_log.read_text() == before_sudo
+        upgraded = run(Confirm(), Deny(), Deny(), Deny(), Deny())
+        assert upgraded.returncode == 0, upgraded.stdout
+        assert (state / "sqlite3").read_text().strip() == apt_pins["sqlite3"]
+
+        # An unavailable exact pin is a failure, not permission to install latest.
+        (state / "sqlite3").unlink()
+        (state / "fail-apt-install").touch()
+        before_sudo = len(sudo_log.read_text().splitlines())
+        unavailable = run(Confirm(), step_failure=True)
+        assert unavailable.returncode != 0, unavailable.stdout
+        assert "no unreviewed version is substituted" in unavailable.stdout
+        assert sudo_log.read_text().splitlines()[before_sudo:] == [
+            refresh, apt_get_install + f"sqlite3={apt_pins['sqlite3']}"
+        ]
+        assert not (state / "sqlite3").exists()
+        (state / "fail-apt-install").unlink()
+        (state / "sqlite3").write_text(apt_pins["sqlite3"] + "\n")
 
     # Prompt is offered separately, after machine tools, with one approval.
     prompt_target = home / ".local/share/dotfiles/powerlevel10k"

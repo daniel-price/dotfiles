@@ -3,6 +3,7 @@
 
 import json
 from pathlib import Path
+import tomllib
 import sys
 import subprocess
 import tempfile
@@ -60,7 +61,8 @@ with tempfile.TemporaryDirectory() as temporary:
 tool_page = tools.render()
 assert "| `neovim` | `0.12.6` |" in tool_page
 assert "| `lefthook` | `2.2.2` |" in tool_page
-assert "| `apt:zsh` | `linux` |" in tool_page
+apt = tomllib.loads((ROOT / "src/mise.toml").read_text())["bootstrap"]["packages"]["apt:zsh"]
+assert f"| `apt:zsh` | `linux` | `{apt['version']}` |" in tool_page
 with tempfile.TemporaryDirectory() as temporary:
     machine = Path(temporary) / "machine.toml"
     development = Path(temporary) / "development.toml"
