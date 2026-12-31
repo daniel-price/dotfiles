@@ -128,7 +128,7 @@ SUDO
 # Preview and apply the same reviewed package plan. On Linux, preserve newer
 # installed APT versions by selecting a private package-only mise manifest.
 provision_reviewed_packages() (
-    local platform=$1 mise=$2 root=$3 scratch status=0
+    local platform=$1 mise=$2 root=$3 scratch
     if [[ "$platform" == debian ]]; then
         scratch=$(make_temp_dir_physical dotfiles-apt-plan) ||
             die 'Could not create the private APT plan.'
@@ -136,9 +136,14 @@ provision_reviewed_packages() (
         python3 "$root/src/lib/apt_packages.py" "$MISE_GLOBAL_CONFIG_FILE" \
             >"$scratch/mise.toml" 2>>"$DOTFILES_LOG_FILE" ||
             die "Could not prepare reviewed APT pins. See $DOTFILES_LOG_FILE."
-        export MISE_GLOBAL_CONFIG_FILE="$scratch/mise.toml"
+        MISE_GLOBAL_CONFIG_FILE="$scratch/mise.toml" apply_reviewed_package_plan "$platform" "$mise"
+    else
+        apply_reviewed_package_plan "$platform" "$mise"
     fi
+)
 
+apply_reviewed_package_plan() {
+    local platform=$1 mise=$2 status=0
     if "$mise" -C / bootstrap packages status --missing >/dev/null 2>&1; then
         info 'Reviewed OS packages are already installed.'
     else
@@ -161,4 +166,4 @@ provision_reviewed_packages() (
             log 'Skipped OS package installation.'
         fi
     fi
-)
+}
