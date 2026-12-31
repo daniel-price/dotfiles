@@ -34,6 +34,14 @@ Ubuntu publishes archive snapshots, the tested Pop!_OS mirrors and Ghostty PPA d
 advertise snapshot support; bootstrap does not change them or silently fall back
 to unreviewed packages. Keep normal system security updates enabled.
 
+The **Review APT pin updates** workflow checks ordinary publications weekly
+(at least seven days old) and Ubuntu security publications daily (no age delay).
+It verifies exact installations in disposable Noble amd64 containers against
+the Ubuntu archive and the Pop!_OS Ubuntu mirror, then opens a review PR.
+It never auto-merges or changes your host. If a pin disappears before its
+replacement is eligible, bootstrap fails closed until an updated pin is reviewed.
+Run the workflow manually from Actions to check sooner.
+
 ## One-time upgrade
 
 If your checkout predates `,dotfiles`, start from a clean `main` branch.

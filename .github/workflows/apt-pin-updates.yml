@@ -1,0 +1,45 @@
+name: Review APT pin updates
+
+on:
+  schedule:
+    - cron: '21 6 * * 1'
+    - cron: '21 6 * * 0,2-6'
+  workflow_dispatch:
+    inputs:
+      mode:
+        type: choice
+        description: Which updates to propose
+        options: [regular, security]
+        default: regular
+
+permissions:
+  contents: read
+
+concurrency:
+  group: apt-pin-update
+  cancel-in-progress: false
+
+jobs:
+  review:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    permissions:
+      contents: write
+      pull-requests: write
+    env:
+      MODE: ${{ inputs.mode || (github.event.schedule == '21 6 * * 1' && 'regular' || 'security') }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: jdx/mise-action@236a21c3b91f5db6d4e174b348674a0f0caac06d # v5
+        with:
+          version: "2026.11.9"
+          install: false
+      - name: Discover eligible pins
+        run: bash dev/scripts/review-apt-pins.sh "$MODE"
+      - name: Test candidate installations
+        run: bash dev/scripts/review-apt-pins.sh "$MODE" --verify
+      - name: Open review PR
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash dev/scripts/publish-pin-pr.sh "$MODE"

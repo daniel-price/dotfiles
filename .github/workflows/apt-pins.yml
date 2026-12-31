@@ -7,7 +7,9 @@ on:
       - src/lib/apt_packages.py
       - src/lib/mise.sh
       - dev/scripts/*apt-pins*
+      - dev/scripts/publish-pin-pr.sh
       - .github/workflows/apt-pins.yml
+      - .github/workflows/apt-pin-updates.yml
   workflow_dispatch:
 
 permissions:

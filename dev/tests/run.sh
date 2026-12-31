@@ -271,6 +271,7 @@ MISE
         python3 "$ROOT/dev/tests/mise-native-modules.py"
         python3 "$ROOT/dev/tests/mise-bootstrap-interactive.py"
         python3 "$ROOT/dev/tests/apt-package-plan.py"
+        python3 "$ROOT/dev/tests/apt-pin-updates.py"
         python3 "$ROOT/dev/tests/login-shell.py"
         python3 "$ROOT/dev/tests/cleanup-interactive.py"
         python3 "$ROOT/dev/tests/cleanup-reset.py"
