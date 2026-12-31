@@ -7,7 +7,10 @@ main() (
     local mirror=${1:-}
     case "$mirror" in
     ubuntu | pop) ;;
-    *) printf 'Usage: %s ubuntu|pop\n' "$0" >&2; return 2 ;;
+    *)
+        printf 'Usage: %s ubuntu|pop\n' "$0" >&2
+        return 2
+        ;;
     esac
     # Run only inside a disposable Ubuntu 24.04 container. The checkout must be
     # mounted read-only and neither credentials nor the Docker socket exposed.
@@ -30,7 +33,8 @@ main() (
     local scratch package_data
     scratch=$(mktemp -d)
     trap 'rm -rf -- "$scratch"' EXIT
-    package_data=$(PYTHONDONTWRITEBYTECODE=1 python3 - "$ROOT" "$scratch/mise.toml" <<'PYTHON'
+    package_data=$(
+        PYTHONDONTWRITEBYTECODE=1 python3 - "$ROOT" "$scratch/mise.toml" <<'PYTHON'
 import sys
 from pathlib import Path
 root = Path(sys.argv[1])
