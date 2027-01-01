@@ -61,7 +61,8 @@ mise_supports_dot() {
 # The wrapper is private, temporary and scoped to this one approved invocation.
 # Refresh APT only when mise actually requests an APT install, not for Flatpak.
 install_reviewed_packages() (
-    local mise=$1 sudo_path scratch
+    local platform=$1 mise=$2 sudo_path scratch
+    [[ "$platform" == debian ]] || return 2
 
     sudo_path=$(type -P sudo) || {
         error 'sudo is required to install the reviewed OS packages.'
@@ -145,7 +146,7 @@ apply_reviewed_package_plan() {
         preview_step "$mise" -C / bootstrap packages apply --dry-run ||
             die 'Could not preview OS package installation.'
         if confirm "Install missing OS packages, upgrade to reviewed versions and configure required sources (full plan in $DOTFILES_LOG_FILE)?"; then
-            install_reviewed_packages "$mise" || status=$?
+            install_reviewed_packages "$platform" "$mise" || status=$?
             if ((status != 0)); then
                 if [[ "$platform" == debian ]]; then
                     report_error "OS package installation failed. Check apt-cache policy for unavailable pins; no unreviewed version is substituted. See $DOTFILES_LOG_FILE."
