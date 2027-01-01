@@ -26,7 +26,8 @@ class PackagePlan(unittest.TestCase):
                                                  compare=lambda *_: False))
             self.assertEqual(apt_pins(plan["bootstrap"]), self.pins)
             self.assertEqual(plan["bootstrap"]["apt"], self.bootstrap["apt"])
-            self.assertEqual(plan["bootstrap"]["packages"]["brew:zsh"], self.bootstrap["packages"]["brew:zsh"])
+            self.assertFalse(any(key.startswith(("brew:", "brew-cask:"))
+                                 for key in plan["bootstrap"]["packages"]))
             self.assertEqual(plan["bootstrap"]["packages"]["flatpak-user:com.bitwarden.desktop"],
                              self.bootstrap["packages"]["flatpak-user:com.bitwarden.desktop"])
 

@@ -1,6 +1,6 @@
 # Getting started
 
-Pop!_OS and macOS. Requires Git, Bash and curl; Linux also needs Python 3.11 or newer (included on Pop!_OS 24.04).
+Pop!_OS and macOS. Requires Git, Bash, curl and Python 3 (3.11+ on Linux, included on Pop!_OS 24.04). On macOS, install current Homebrew (6.0+) and the Xcode command-line tools before bootstrap.
 
 ## Install
 
@@ -41,6 +41,37 @@ the Ubuntu archive and the Pop!_OS Ubuntu mirror, then opens a review PR.
 It never auto-merges or changes your host. If a pin disappears before its
 replacement is eligible, bootstrap fails closed until an updated pin is reviewed.
 Run the workflow manually from Actions to check sooner.
+
+On macOS, the Base Homebrew pins are in `src/homebrew/pins.json` and its
+checksum-verified formula/cask recipes. Bootstrap previews missing or older
+packages, creates or refreshes its own local-only tap after approval, and
+installs exact reviewed releases. It does not run `brew update`, force an
+install, delete an existing app, or downgrade newer installations. Zsh builds
+from source; Homebrew still resolves dependencies normally. An existing older
+package from another tap may require manual migration if Homebrew rejects an
+upgrade; no uninstall is performed automatically. If a download disappears,
+installation fails rather than using latest. Optional-module packages retain
+their existing policies.
+
+The same manifest configures each package's official tap recipe, advisory
+source (OSV ecosystem/package or GitHub repository with an optional package
+name filter), app bundle for casks, and optional formula version extraction
+pattern and CI dependencies. Add a compatible package by reviewing its recipe
+and adding its entry to the manifest, without changing the updater or CI.
+Automated proposals can change only the version, upstream commit/date,
+checksum and existing recipe contents; package configuration requires a
+manual review PR.
+
+The **Review Homebrew pin updates** workflow proposes ordinary changes weekly
+after seven days in the official tap, scans Homebrew/OSV and upstream GitHub
+security advisories daily, and proposes newer confirmed fixes without the age
+delay. It validates candidates on disposable Apple Silicon and Intel macOS
+runners before opening a review PR; no automatic merge. Advisory coverage is
+not complete, especially for casks: monitor vendor advisories and review
+urgent releases manually. An unchanged version with a changed recipe requires
+manual review. Ghostty's in-app automatic updater is disabled via its managed
+configuration; Bitwarden keeps its built-in updates as a security safeguard.
+
 
 ## One-time upgrade
 

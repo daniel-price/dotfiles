@@ -4,6 +4,7 @@ import os
 import platform
 import pty
 import subprocess
+import sys
 import tempfile
 from pathlib import Path
 
@@ -49,6 +50,23 @@ with tempfile.TemporaryDirectory(prefix="dotfiles-mise-installer-") as scratch:
     (bin_dir / "zsh").write_text("#!/usr/bin/env bash\nexit 1\n")
     (bin_dir / "zsh").chmod(0o755)
 
+    # This fixture tests the mise installer, not OS package installation. Keep
+    # Homebrew and its planner isolated from the actual Mac even on repeat runs.
+    if platform.system() == "Darwin":
+        brew = bin_dir / "brew"
+        brew.write_text("#!/usr/bin/env bash\nexit 99\n")
+        brew.chmod(0o755)
+        python = bin_dir / "python3"
+        python.write_text("""#!/usr/bin/env bash
+if [[ "$1" == */brew_packages.py ]]; then
+    [[ "$#" == 3 && "$3" == plan ]] || exit 99
+    printf '[]\\n'
+    exit 0
+fi
+exec "$MOCK_REAL_PYTHON" "$@"
+""")
+        python.chmod(0o755)
+
     curl = bin_dir / "curl"
     curl.write_text("""#!/usr/bin/env bash
 if [[ "$1" == --version ]]; then echo 'curl fake'; exit 0; fi
@@ -86,6 +104,7 @@ printf '%s  %s\n' "$MOCK_SHA256" "$file"
     log_dir = home / ".local/state/dotfiles/logs"
     env = dict(os.environ, HOME=str(home), XDG_STATE_HOME=str(home / ".local/state"),
                PATH=str(bin_dir) + ":/usr/bin:/bin", MOCK_LOG=str(log),
+               MOCK_REAL_PYTHON=sys.executable,
                MOCK_SHA256="60adf5460b19a791b964c414a2fff9d46990c9f2b1dfc0e4ba8c2b865f882a2b")
 
     def run_tty(*answers):

@@ -1,0 +1,80 @@
+name: Review Homebrew pin updates
+
+on:
+  schedule:
+    - cron: '34 5 * * 1'
+    - cron: '34 6 * * *'
+  workflow_dispatch:
+    inputs:
+      mode:
+        type: choice
+        description: Which updates to propose
+        options: [regular, security]
+        default: regular
+
+permissions:
+  contents: read
+
+concurrency:
+  group: brew-pin-update
+  cancel-in-progress: false
+
+env:
+  MODE: ${{ inputs.mode || (github.event.schedule == '34 5 * * 1' && 'regular' || 'security') }}
+
+jobs:
+  discover:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    outputs:
+      changed: ${{ steps.review.outputs.changed }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Discover eligible recipes
+        id: review
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash dev/scripts/review-brew-pins.sh "$MODE"
+      - uses: actions/upload-artifact@v4
+        if: steps.review.outputs.changed == 'true'
+        with:
+          name: brew-pins
+          path: ${{ runner.temp }}/brew-pins.patch
+  verify:
+    needs: discover
+    if: needs.discover.outputs.changed == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, macos-15-intel]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v5
+        with:
+          name: brew-pins
+          path: ${{ runner.temp }}
+      - name: Test candidate installations
+        run: bash dev/scripts/verify-brew-pin-candidate.sh "$RUNNER_TEMP/brew-pins.patch"
+  publish:
+    needs: [discover, verify]
+    if: needs.discover.outputs.changed == 'true'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v5
+        with:
+          name: brew-pins
+          path: ${{ runner.temp }}
+      - name: Open review PR
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash dev/scripts/publish-brew-pin-pr.sh "$MODE" "$RUNNER_TEMP/brew-pins.patch"

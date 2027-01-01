@@ -2,6 +2,7 @@
 
 from pathlib import Path
 import tomllib
+import json
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -37,6 +38,10 @@ def render(machine: Path = ROOT / "src/home/.config/mise/base-tools.toml",
             lines.append(f"| `{markdown(name)}` | `{markdown(version)}` |")
         if heading == "Machine tools":
             packages = tomllib.loads(bootstrap.read_text()).get("bootstrap", {}).get("packages", {})
+            brew = json.loads((ROOT / "src/homebrew/pins.json").read_text())
+            packages = dict(packages)
+            packages.update({("brew:" if pin["kind"] == "formula" else "brew-cask:") + name:
+                             {"os": "macos", "version": pin["version"]} for name, pin in brew.items()})
             if packages:
                 lines += ["", "### Platform packages", "", "| Package | Platform | Version |", "| --- | --- | --- |"]
                 for name, details in packages.items():

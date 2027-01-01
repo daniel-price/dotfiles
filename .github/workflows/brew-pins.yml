@@ -1,0 +1,28 @@
+name: Homebrew pin installation
+
+on:
+  pull_request:
+    paths:
+      - src/homebrew/**
+      - src/lib/brew_packages.py
+      - dev/scripts/check-brew-pins.sh
+      - .github/workflows/brew-pins.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  install:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, macos-15-intel]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Test exact Homebrew pins
+        run: bash dev/scripts/check-brew-pins.sh

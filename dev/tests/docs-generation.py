@@ -63,6 +63,9 @@ assert "| `neovim` | `0.12.6` |" in tool_page
 assert "| `lefthook` | `2.2.2` |" in tool_page
 apt = tomllib.loads((ROOT / "src/mise.toml").read_text())["bootstrap"]["packages"]["apt:zsh"]
 assert f"| `apt:zsh` | `linux` | `{apt['version']}` |" in tool_page
+for name, pin in json.loads((ROOT / "src/homebrew/pins.json").read_text()).items():
+    prefix = "brew" if pin["kind"] == "formula" else "brew-cask"
+    assert f"| `{prefix}:{name}` | `macos` | `{pin['version']}` |" in tool_page
 with tempfile.TemporaryDirectory() as temporary:
     machine = Path(temporary) / "machine.toml"
     development = Path(temporary) / "development.toml"
