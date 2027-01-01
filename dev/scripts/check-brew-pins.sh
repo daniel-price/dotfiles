@@ -17,6 +17,11 @@ main() (
     if [[ -n "$(brew list --formula --versions zsh)" ]]; then
         brew uninstall --formula --ignore-dependencies zsh
     fi
+    # Runner images can ship outdated dependencies; brew test refuses to
+    # exercise a formula against them. Refresh only zsh's dependencies on this
+    # disposable host before compiling, not after the pinned installation.
+    unset HOMEBREW_NO_INSTALL_UPGRADE
+    brew install --formula ncurses pcre2 texinfo
     python3 "$ROOT/src/lib/brew_packages.py" "$ROOT/src/homebrew" plan >"$scratch/plan.json"
     python3 "$ROOT/src/lib/brew_packages.py" "$ROOT/src/homebrew" preview "$scratch/plan.json"
     python3 - "$scratch/plan.json" <<'PYTHON'
