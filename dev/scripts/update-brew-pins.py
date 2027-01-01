@@ -15,8 +15,6 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "src/lib"))
 from brew_packages import load_pins, recipe_version, version_key
 
-ADVISORY_REPOS = {"ghostty": "ghostty-org/ghostty", "bitwarden": "bitwarden/clients"}
-
 
 def gh(endpoint):
     return json.loads(subprocess.check_output(["gh", "api", endpoint], text=True))
@@ -44,8 +42,11 @@ def recipe_at(pin, cutoff=None):
     return source, commit["sha"], date
 
 
-def osv(version):
-    payload = json.dumps({"version": version, "package": {"ecosystem": "Homebrew", "name": "zsh"}}).encode()
+def osv(config, version):
+    payload = json.dumps({
+        "version": version,
+        "package": {"ecosystem": config["ecosystem"], "name": config["package"]},
+    }).encode()
     request = urllib.request.Request("https://api.osv.dev/v1/query", data=payload,
                                      headers={"Content-Type": "application/json"})
     with urllib.request.urlopen(request, timeout=30) as response:
@@ -66,37 +67,44 @@ def affected_by_range(version, expression):
     return result
 
 
-def security_evidence(name, current, candidate):
-    if name == "zsh":
-        evidence = []
-        for advisory in osv(current):
-            for affected in advisory.get("affected", []):
-                if affected.get("package", {}).get("name") != name:
-                    continue
-                for interval in affected.get("ranges", []):
-                    for event in interval.get("events", []):
-                        if "fixed" in event and version_key(candidate) >= version_key(event["fixed"]) > version_key(current):
-                            evidence.append(advisory["id"])
-            print(f"Zsh advisory to review: {advisory['id']}")
-        if evidence:
-            still_affected = {item["id"] for item in osv(candidate)}
-            return sorted(set(evidence) - still_affected)
-        return []
+def osv_evidence(config, current, candidate):
     evidence = []
-    for advisory in gh(f"repos/{ADVISORY_REPOS[name]}/security-advisories?state=published&per_page=100"):
+    identity = f"{config['ecosystem']}/{config['package']}"
+    for advisory in osv(config, current):
+        if advisory.get("withdrawn"):
+            continue
+        for affected in advisory.get("affected", []):
+            package = affected.get("package", {})
+            if (package.get("name"), package.get("ecosystem")) != (config["package"], config["ecosystem"]):
+                continue
+            for interval in affected.get("ranges", []):
+                for event in interval.get("events", []):
+                    if "fixed" in event and version_key(candidate) >= version_key(event["fixed"]) > version_key(current):
+                        evidence.append(advisory["id"])
+        print(f"{identity} advisory to review: {advisory['id']}")
+    if evidence:
+        still_affected = {item["id"] for item in osv(config, candidate) if not item.get("withdrawn")}
+        return sorted(set(evidence) - still_affected)
+    return []
+
+
+def github_evidence(config, current, candidate):
+    evidence = []
+    repo = config["repo"]
+    package_filter = config.get("package_name_contains", "").lower()
+    for advisory in gh(f"repos/{repo}/security-advisories?state=published&per_page=100"):
         if advisory.get("withdrawn_at"):
             continue
         for vulnerability in advisory.get("vulnerabilities", []):
-            package = (vulnerability.get("package") or {}).get("name", "").lower()
-            # Bitwarden clients contains browser, CLI and desktop projects.
-            if name == "bitwarden" and "desktop" not in package:
+            package = ((vulnerability.get("package") or {}).get("name") or "").lower()
+            if package_filter and package_filter not in package:
                 continue
             expression = vulnerability.get("vulnerable_version_range") or ""
             old_affected = affected_by_range(current, expression)
             new_affected = affected_by_range(candidate, expression)
             if old_affected is False:
                 continue
-            print(f"{name} advisory to review: {advisory['ghsa_id']} {advisory['html_url']}")
+            print(f"{repo} advisory to review: {advisory['ghsa_id']} {advisory['html_url']}")
             patched = vulnerability.get("patched_versions") or ""
             try:
                 fixed = version_key(patched)
@@ -107,18 +115,28 @@ def security_evidence(name, current, candidate):
     return sorted(set(evidence))
 
 
+SECURITY_CHECKERS = {
+    "osv": osv_evidence,
+    "github": github_evidence,
+}
+
+
+def security_evidence(config, current, candidate):
+    return SECURITY_CHECKERS[config["source"]](config, current, candidate)
+
+
 def update(root, mode, now):
     pins = load_pins(root)
     for name, pin in pins.items():
         cutoff = now - timedelta(days=7) if mode == "regular" else None
         source, commit, published = recipe_at(pin, cutoff)
-        version = recipe_version(name, source)
+        version = recipe_version(name, pin, source)
         digest = hashlib.sha256(source.encode()).hexdigest()
         if version_key(version) < version_key(pin["version"]):
             continue
         if version == pin["version"] and digest != pin["sha256"]:
             raise ValueError(f"{name} changed recipe without a version bump; manual review required")
-        evidence = security_evidence(name, pin["version"], version) if mode == "security" else []
+        evidence = security_evidence(pin["security"], pin["version"], version) if mode == "security" else []
         if version_key(version) <= version_key(pin["version"]):
             continue
         if mode == "security" and not evidence:

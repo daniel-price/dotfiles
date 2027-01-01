@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Test exact reviewed macOS plans without mutating a host or invoking Homebrew."""
 
+import hashlib
 import json
 from pathlib import Path
 import shutil
@@ -65,6 +66,33 @@ class PlanTests(unittest.TestCase):
         self.assertEqual(make_plan(self.pins, self.brew), [])
         self.assertEqual([call[-1] for call in self.brew.calls if call[0] == "install"],
                          [f"{TAP}/{name}" for name in self.pins])
+
+    def test_new_package_needs_only_recipe_and_configuration(self):
+        apply(self.root, self.pins, self.brew, make_plan(self.pins, self.brew))
+        recipe = 'cask "example" do\n  version "1.2.3"\n  sha256 "' + "a" * 64 + '"\nend\n'
+        (self.root / "Casks/example.rb").write_text(recipe)
+        self.pins["example"] = {
+            "kind": "cask", "version": "1.2.3", "repo": "Homebrew/homebrew-cask",
+            "path": "Casks/e/example.rb", "recipe": "Casks/example.rb",
+            "commit": "b" * 40, "published": "2026-12-01T00:00:00Z",
+            "sha256": hashlib.sha256(recipe.encode()).hexdigest(), "app": "Example.app",
+            "security": {"source": "github", "repo": "example/example"},
+        }
+        (self.root / "pins.json").write_text(json.dumps(self.pins))
+        pins = load_pins(self.root)
+        self.brew.pins = pins
+        plan = make_plan(pins, self.brew)
+        self.assertEqual([row["name"] for row in plan], ["example"])
+        apply(self.root, pins, self.brew, plan)
+        self.assertEqual(make_plan(pins, self.brew), [])
+        tap = self.base / "Library/Taps/daniel-price/homebrew-dotfiles-pins"
+        self.assertEqual((tap / "Casks/example.rb").read_text(), recipe)
+
+    def test_invalid_security_configuration_rejected(self):
+        self.pins["zsh"]["security"]["source"] = "unknown"
+        (self.root / "pins.json").write_text(json.dumps(self.pins))
+        with self.assertRaisesRegex(ValueError, "Unsupported security source"):
+            load_pins(self.root)
 
     def test_newer_app_preserved(self):
         self.brew.receipts["cask"]["bitwarden"] = ["2026.11.1"]

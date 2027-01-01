@@ -15,12 +15,33 @@ import tempfile
 
 TAP = "daniel-price/dotfiles-pins"
 OWNER = ".dotfiles-owned"
-RECIPES = {
-    "zsh": ("formula", "Homebrew/homebrew-core", "Formula/z/zsh.rb", "Formula/zsh.rb"),
-    "ghostty": ("cask", "Homebrew/homebrew-cask", "Casks/g/ghostty.rb", "Casks/ghostty.rb"),
-    "bitwarden": ("cask", "Homebrew/homebrew-cask", "Casks/b/bitwarden.rb", "Casks/bitwarden.rb"),
+# Only allow recipes from the corresponding official Homebrew repositories.
+RECIPE_ORIGINS = {
+    "formula": ("Homebrew/homebrew-core", "Formula"),
+    "cask": ("Homebrew/homebrew-cask", "Casks"),
 }
-APP_NAMES = {"ghostty": "Ghostty.app", "bitwarden": "Bitwarden.app"}
+PACKAGE_NAME = re.compile(r"[a-z0-9][a-z0-9@+._-]*")
+PIN_FIELDS = {"version", "commit", "published", "sha256"}
+
+
+def validate_security(config):
+    if not isinstance(config, dict):
+        raise ValueError("Missing security advisory configuration")
+    source = config.get("source")
+    fields = {
+        "osv": {"source", "ecosystem", "package"},
+        "github": {"source", "repo"},
+    }
+    if not isinstance(source, str) or source not in fields:
+        raise ValueError(f"Unsupported security source: {source!r}")
+    required = fields[source]
+    optional = {"package_name_contains"} if source == "github" else set()
+    if not required <= config.keys() <= required | optional:
+        raise ValueError(f"Invalid {source} advisory configuration")
+    if any(not isinstance(value, str) or not value.strip() for value in config.values()):
+        raise ValueError(f"Invalid {source} advisory identifier")
+    if source == "github" and not re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", config["repo"]):
+        raise ValueError("Invalid GitHub advisory repository")
 
 
 def version_key(version):
@@ -30,20 +51,21 @@ def version_key(version):
     return tuple(int(part or "0") for part in match.groups())
 
 
-def recipe_version(name, text):
-    if name == "zsh":
-        matches = re.findall(r'/zsh-(\d+\.\d+(?:\.\d+)?)\.tar\.', text)
+def recipe_version(name, pin, text):
+    version = re.search(r'^  version "([^"]+)"$', text, re.M)
+    if version:
+        version = version[1]
+    elif pin["kind"] == "formula" and "version_pattern" in pin:
+        matches = re.findall(pin["version_pattern"], text)
         if not matches or len(set(matches)) != 1:
-            raise ValueError("Could not identify the zsh source version")
+            raise ValueError(f"Could not identify the {name} source version")
         version = matches[0]
+    else:
+        raise ValueError(f"Could not identify the {name} recipe version")
+    if pin["kind"] == "formula":
         revision = re.search(r"^  revision (\d+)$", text, re.M)
         if revision:
             version += "_" + revision[1]
-    else:
-        match = re.search(r'^  version "([^"]+)"$', text, re.M)
-        if not match:
-            raise ValueError(f"Could not identify the {name} cask version")
-        version = match[1]
     version_key(version)
     if "sha256 :no_check" in text or not re.search(r'"[0-9a-f]{64}"', text):
         raise ValueError(f"Missing reviewed download checksum for {name}")
@@ -51,24 +73,68 @@ def recipe_version(name, text):
 
 
 def load_pins(root):
-    pins = json.loads((root / "pins.json").read_text())
-    if set(pins) != set(RECIPES):
-        raise ValueError("Unexpected Homebrew package set")
+    manifest = root / "pins.json"
+    if manifest.is_symlink():
+        raise ValueError("Refusing symlinked Homebrew pins")
+    pins = json.loads(manifest.read_text())
+    if not isinstance(pins, dict) or not pins:
+        raise ValueError("Expected at least one Homebrew package")
     for name, pin in pins.items():
-        if tuple(pin[key] for key in ("kind", "repo", "path", "recipe")) != RECIPES[name]:
+        if not PACKAGE_NAME.fullmatch(name) or not isinstance(pin, dict):
+            raise ValueError(f"Invalid Homebrew package: {name!r}")
+        kind = pin.get("kind")
+        if not isinstance(kind, str) or kind not in RECIPE_ORIGINS:
+            raise ValueError(f"Invalid Homebrew package kind for {name}")
+        repo, directory = RECIPE_ORIGINS[kind]
+        recipe = f"{directory}/{name}.rb"
+        if (pin.get("repo"), pin.get("path"), pin.get("recipe")) != (
+            repo, f"{directory}/{name[0]}/{name}.rb", recipe
+        ):
             raise ValueError(f"Unexpected recipe origin for {name}")
+        common = {"kind", "repo", "path", "recipe", "security"} | PIN_FIELDS
+        if kind == "cask":
+            if (pin.keys() != common | {"app"} or not isinstance(pin["app"], str)
+                    or not re.fullmatch(r"[^/\\\x00-\x1f]+\.app", pin["app"])):
+                raise ValueError(f"Invalid cask configuration for {name}")
+        else:
+            if not common <= pin.keys() <= common | {"version_pattern", "test_dependencies"}:
+                raise ValueError(f"Invalid formula configuration for {name}")
+            if "version_pattern" in pin:
+                try:
+                    pattern = re.compile(pin["version_pattern"])
+                except (TypeError, re.error) as error:
+                    raise ValueError(f"Invalid version pattern for {name}") from error
+                if pattern.groups != 1:
+                    raise ValueError(f"Version pattern must capture one version for {name}")
+            dependencies = pin.get("test_dependencies", [])
+            if not isinstance(dependencies, list) or any(
+                not isinstance(dep, str) or not PACKAGE_NAME.fullmatch(dep) or dep in pins
+                for dep in dependencies
+            ):
+                raise ValueError(f"Invalid CI dependencies for {name}")
+        validate_security(pin.get("security"))
         if not re.fullmatch(r"[0-9a-f]{40}", pin["commit"]):
             raise ValueError(f"Invalid upstream commit for {name}")
-        data = (root / pin["recipe"]).read_bytes()
+        recipe_path = root / recipe
+        if recipe_path.is_symlink() or recipe_path.parent.is_symlink():
+            raise ValueError(f"Refusing symlinked recipe for {name}")
+        data = recipe_path.read_bytes()
         if hashlib.sha256(data).hexdigest() != pin["sha256"]:
             raise ValueError(f"Recipe checksum mismatch for {name}")
-        if recipe_version(name, data.decode()) != pin["version"]:
+        if recipe_version(name, pin, data.decode()) != pin["version"]:
             raise ValueError(f"Recipe version mismatch for {name}")
     return pins
 
 
+def package_configuration(pins):
+    """The static fields that automated version proposals must never modify."""
+    return {name: {key: value for key, value in pin.items() if key not in PIN_FIELDS}
+            for name, pin in pins.items()}
+
+
 class Brew:
-    def __init__(self):
+    def __init__(self, pins):
+        self.pins = pins
         self.env = dict(os.environ, HOMEBREW_NO_AUTO_UPDATE="1", HOMEBREW_NO_INSTALL_CLEANUP="1")
 
     def read(self, *args):
@@ -83,7 +149,7 @@ class Brew:
             name, *versions = row.split()
             if versions:
                 name = name.rsplit("/", 1)[-1]
-                if name not in RECIPES:
+                if name not in self.pins:
                     continue
                 if name in result:
                     raise ValueError(f"Multiple installed Homebrew packages named {name}")
@@ -91,7 +157,7 @@ class Brew:
         return result
 
     def app_version(self, name, receipt):
-        app = APP_NAMES[name]
+        app = self.pins[name]["app"]
         candidates = {Path("/Applications") / app, Path.home() / "Applications" / app}
         if receipt:
             for row in self.read("list", "--cask", name).splitlines():
@@ -144,11 +210,13 @@ def prepare_tap(root, pins, brew):
             break
         if parent.is_symlink():
             raise ValueError(f"Refusing symlink in managed tap path: {parent}")
-    expected = {OWNER, "LICENSE.txt", "Formula", "Casks", *(pin["recipe"] for pin in pins.values())}
+    recipes = {pin["recipe"] for pin in pins.values()}
+    expected = {OWNER, "LICENSE.txt", *recipes, *(str(Path(recipe).parent) for recipe in recipes)}
     if tap.exists():
         paths = list(tap.rglob("*"))
         if (not tap.is_dir() or any(p.is_symlink() for p in paths)
-                or {str(p.relative_to(tap)) for p in paths} != expected
+                or not {str(p.relative_to(tap)) for p in paths} <= expected
+                or not (tap / OWNER).is_file() or not (tap / "LICENSE.txt").is_file()
                 or (tap / OWNER).read_text() != TAP + "\n"):
             raise ValueError(f"Existing tap is not the owned local tap: {tap}")
     else:
@@ -167,6 +235,7 @@ def prepare_tap(root, pins, brew):
         return
     for pin in pins.values():
         dest = tap / pin["recipe"]
+        dest.parent.mkdir(exist_ok=True)
         with tempfile.NamedTemporaryFile(dir=dest.parent, delete=False) as file:
             try:
                 file.write((root / pin["recipe"]).read_bytes())
@@ -222,14 +291,14 @@ def main():
     try:
         pins = load_pins(args.root)
         if args.mode == "plan":
-            print(json.dumps(make_plan(pins, Brew())))
+            print(json.dumps(make_plan(pins, Brew(pins))))
         else:
             approved = json.loads(args.plan_file.read_text())
             if args.mode == "preview":
                 for item in approved:
                     print(f"{item['name']}: {item['installed'] or 'missing'} -> {item['version']} (reviewed local tap)")
             else:
-                apply(args.root, pins, Brew(), approved)
+                apply(args.root, pins, Brew(pins), approved)
     except (OSError, ValueError, KeyError, subprocess.CalledProcessError) as error:
         print(f"Homebrew package plan: {error}", file=sys.stderr)
         return 1

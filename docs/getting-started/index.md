@@ -53,6 +53,15 @@ upgrade; no uninstall is performed automatically. If a download disappears,
 installation fails rather than using latest. Optional-module packages retain
 their existing policies.
 
+The same manifest configures each package's official tap recipe, advisory
+source (OSV ecosystem/package or GitHub repository with an optional package
+name filter), app bundle for casks, and optional formula version extraction
+pattern and CI dependencies. Add a compatible package by reviewing its recipe
+and adding its entry to the manifest, without changing the updater or CI.
+Automated proposals can change only the version, upstream commit/date,
+checksum and existing recipe contents; package configuration requires a
+manual review PR.
+
 The **Review Homebrew pin updates** workflow proposes ordinary changes weekly
 after seven days in the official tap, scans Homebrew/OSV and upstream GitHub
 security advisories daily, and proposes newer confirmed fixes without the age

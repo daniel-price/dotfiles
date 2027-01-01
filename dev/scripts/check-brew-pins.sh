@@ -8,29 +8,40 @@ main() (
         printf '%s\n' 'Exact Homebrew installation tests require a disposable GitHub-hosted macOS runner.' >&2
         return 1
     }
-    local scratch
-    scratch=$(mktemp -d)
-    trap 'rm -rf -- "$scratch"' EXIT
     export HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_CLEANUP=1
-    # The host image can include a preinstalled formula. Remove only our
-    # declared formula on this disposable runner; never prune dependencies.
-    if [[ -n "$(brew list --formula --versions zsh)" ]]; then
-        brew uninstall --formula --ignore-dependencies zsh
-    fi
-    # Runner images can ship outdated dependencies; brew test refuses to
-    # exercise a formula against them. Refresh only zsh's dependencies on this
-    # disposable host before compiling, not after the pinned installation.
     unset HOMEBREW_NO_INSTALL_UPGRADE
-    brew install --formula ncurses pcre2 texinfo
-    python3 "$ROOT/src/lib/brew_packages.py" "$ROOT/src/homebrew" plan >"$scratch/plan.json"
-    python3 "$ROOT/src/lib/brew_packages.py" "$ROOT/src/homebrew" preview "$scratch/plan.json"
-    python3 - "$scratch/plan.json" <<'PYTHON'
-import json, sys
-assert {item["name"] for item in json.load(open(sys.argv[1]))} == {"zsh", "ghostty", "bitwarden"}
+    python3 - "$ROOT" <<'PYTHON'
+from pathlib import Path
+import sys
+
+root = Path(sys.argv[1])
+sys.path.insert(0, str(root / "src/lib"))
+from brew_packages import apply, Brew, load_pins, make_plan, TAP
+
+root = root / "src/homebrew"
+pins = load_pins(root)
+brew = Brew(pins)
+formulae = [name for name, pin in pins.items() if pin["kind"] == "formula"]
+# Remove only declared formulae on this disposable runner; never prune dependencies.
+for name in formulae:
+    if name in brew.installed("formula"):
+        brew.run("uninstall", "--formula", "--ignore-dependencies", name)
+# Runner images may ship outdated dependencies; refresh only explicitly declared
+# CI dependencies before compiling, not after the pinned installation.
+dependencies = sorted({dep for pin in pins.values() for dep in pin.get("test_dependencies", [])})
+if dependencies:
+    brew.run("install", "--formula", *dependencies)
+plan = make_plan(pins, brew)
+if {item["name"] for item in plan} != set(pins):
+    raise ValueError("Expected to test a fresh installation of every configured package")
+for item in plan:
+    print(f"{item['name']}: {item['installed'] or 'missing'} -> {item['version']} (reviewed local tap)")
+apply(root, pins, brew, plan)
+if make_plan(pins, brew):
+    raise ValueError("Repeated package plan is not empty")
+for name in formulae:
+    brew.run("test", f"{TAP}/{name}")
 PYTHON
-    python3 "$ROOT/src/lib/brew_packages.py" "$ROOT/src/homebrew" apply "$scratch/plan.json"
-    [[ "$(python3 "$ROOT/src/lib/brew_packages.py" "$ROOT/src/homebrew" plan)" == '[]' ]]
-    brew test daniel-price/dotfiles-pins/zsh
 )
 
 main "$@"
