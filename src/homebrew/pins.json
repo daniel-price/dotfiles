@@ -1,0 +1,32 @@
+{
+  "zsh": {
+    "kind": "formula",
+    "version": "5.9.3",
+    "repo": "Homebrew/homebrew-core",
+    "path": "Formula/z/zsh.rb",
+    "commit": "9fc96bf82d860f1505c802c09809fb2c13f2fd38",
+    "published": "2026-12-19T00:11:45Z",
+    "recipe": "Formula/zsh.rb",
+    "sha256": "a1b02a5a9b9691a95681b56d3aa8116678611375e1b943bd97ce04a54f483e11"
+  },
+  "ghostty": {
+    "kind": "cask",
+    "version": "1.4.0",
+    "repo": "Homebrew/homebrew-cask",
+    "path": "Casks/g/ghostty.rb",
+    "commit": "37d44a945f2cfa74e1a306ca95efdaa897fac596",
+    "published": "2026-10-27T16:46:25Z",
+    "recipe": "Casks/ghostty.rb",
+    "sha256": "f6d4c878645d7843175d56d430056bb80723c0cfd32009f220abbdcb7d4dc31d"
+  },
+  "bitwarden": {
+    "kind": "cask",
+    "version": "2026.11.2",
+    "repo": "Homebrew/homebrew-cask",
+    "path": "Casks/b/bitwarden.rb",
+    "commit": "a83dfa2846f1ed18c81c1f4250dc30e725dfea05",
+    "published": "2026-12-17T23:49:41Z",
+    "recipe": "Casks/bitwarden.rb",
+    "sha256": "4266c70aef09f33c54b806e8618465fb1d5396d41369812f2371f29fa2a662f7"
+  }
+}

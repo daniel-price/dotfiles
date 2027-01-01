@@ -4,3 +4,6 @@ font-family = MesloLGS NF
 # Use Option to type special characters (e.g. Option+3 for # on UK Mac keyboards)
 # instead of sending Alt shortcuts to terminal applications.
 macos-option-as-alt = false
+
+# macOS: install reviewed releases through Homebrew rather than the app updater.
+auto-update = off

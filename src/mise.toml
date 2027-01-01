@@ -13,17 +13,15 @@ ghostty = { ppa = "mkasberg/ghostty-ubuntu" }
 # Exact APT install versions reviewed for Pop!_OS/Ubuntu 24.04 (noble amd64).
 # Bootstrap accepts installed newer versions; do not use native apply directly
 # for Base on a different distro or to reconcile older APT pins.
+# macOS recipes and pins are managed separately in src/homebrew/pins.json.
 [bootstrap.packages]
 "apt:zsh" = { os = "linux", version = "5.9-6ubuntu2" }
 "apt:lsof" = { os = "linux", version = "4.95.0-1build3" }
 "apt:sqlite3" = { os = "linux", version = "3.45.1-1ubuntu2.15" }
 "apt:wl-clipboard" = { os = "linux", version = "2.2.1-1build1" }
 "apt:libnotify-bin" = { os = "linux", version = "0.8.3-1build2" }
-"brew:zsh" = { os = "macos" }
 "apt:ghostty" = { os = "linux", version = "1.3.1~ppa2-noble1" }
-"brew-cask:ghostty" = { os = "macos" }
 "flatpak-user:com.bitwarden.desktop" = { os = "linux" }
-"brew-cask:bitwarden" = { os = "macos" }
 
 [dotfiles]
 "~/.config/dotfiles/search.ignore" = { source = "home/.config/dotfiles/search.ignore", mode = "symlink" }

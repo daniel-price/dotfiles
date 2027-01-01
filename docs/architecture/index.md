@@ -3,7 +3,7 @@
 | Responsibility | Tool |
 | --- | --- |
 | Bootstrap and updates | Bash |
-| Packages, versions and dotfiles | mise |
+| Packages, versions and dotfiles | mise; reviewed local Homebrew tap for Base macOS packages |
 | Machine configuration | mise environments |
 | Source control | Git |
 | Secrets (planned) | age |

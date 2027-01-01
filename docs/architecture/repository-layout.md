@@ -9,6 +9,7 @@
 | `src/lib/setup/` | Provisioning and lifecycle operations |
 | `src/modules/` | Optional modules, including container definitions |
 | `src/mise.toml` | Machine provisioning manifest |
+| `src/homebrew/` | Reviewed macOS Base package recipes and lock metadata |
 | `dev/` | Development tooling, tests and generators |
 | `docs/` | Documentation |
 | `.github/` | CI and PR metadata |

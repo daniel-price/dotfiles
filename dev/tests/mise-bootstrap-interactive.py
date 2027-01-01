@@ -48,10 +48,35 @@ with tempfile.TemporaryDirectory(prefix="dotfiles-mise-native-") as scratch:
     os_release = base / "os-release"
     os_release.write_text("ID=pop\nUBUNTU_CODENAME=noble\n")
     # Simulate the real target even when running the offline fixture on Debian.
+    brew_log = base / "brew.log"
+    brew_log.touch()
+    fake_brew = bin_dir / "brew"
+    fake_brew.write_text("#!/usr/bin/env bash\nexit 99\n")
+    fake_brew.chmod(0o755)
     fake_python = bin_dir / "python3"
     fake_python.write_text("""#!/usr/bin/env bash
 if [[ "$1" == */apt_packages.py ]]; then
   exec "$MOCK_REAL_PYTHON" "$@" --os-release "$MOCK_OS_RELEASE"
+fi
+if [[ "$1" == */brew_packages.py ]]; then
+  case "$3" in
+    plan)
+      if [[ -e "$MOCK_STATE/zsh" && -e "$MOCK_STATE/ghostty" && -e "$MOCK_STATE/bitwarden" ]]; then
+        echo '[]'
+      else
+        echo '[{"name":"zsh"}]'
+      fi
+      ;;
+    preview) echo 'raw package preview' ;;
+    apply)
+      printf '%s\\n' apply >> "$MOCK_BREW_LOG"
+      echo 'raw package output'
+      echo 'raw package diagnostic' >&2
+      touch "$MOCK_STATE/zsh" "$MOCK_STATE/ghostty" "$MOCK_STATE/bitwarden"
+      ;;
+    *) exit 99 ;;
+  esac
+  exit 0
 fi
 exec "$MOCK_REAL_PYTHON" "$@"
 """)
@@ -302,7 +327,7 @@ esac
 
     log_dir = home / ".local/state/dotfiles/logs"
     env = dict(os.environ, HOME=str(home), XDG_STATE_HOME=str(home / ".local/state"), PATH=str(bin_dir) + ":/usr/bin:/bin",
-               MOCK_STATE=str(state), MOCK_LOG=str(log), MOCK_SUDO_LOG=str(sudo_log),
+               MOCK_STATE=str(state), MOCK_LOG=str(log), MOCK_SUDO_LOG=str(sudo_log), MOCK_BREW_LOG=str(brew_log),
                MOCK_LINUX="1" if platform.system() == "Linux" else "0",
                MOCK_REAL_PYTHON=sys.executable, MOCK_OS_RELEASE=str(os_release),
                MOCK_DOT_SOURCE=str(ROOT / "src/home/.zshrc"),
@@ -365,6 +390,7 @@ esac
     assert not any("bootstrap packages apply --yes" in line for line in log.read_text().splitlines()), "Declining package consent must never install Ghostty or its PPA"
 
     assert sudo_log.read_text() == "", "Declining must not refresh APT"
+    assert brew_log.read_text() == "", "Declining must not install Homebrew packages"
     refresh = "-n apt-get update -o APT::Update::Error-Mode=any"
     apt_get_install = "-n apt-get -o APT::Get::allow-downgrades=false install -y "
     apt_install = "-n apt -o APT::Get::allow-downgrades=false install -y "
@@ -403,7 +429,11 @@ esac
     assert zellij_target.is_symlink() and zellij_target.resolve() == (ROOT / "src/home/.config/zellij/config.kdl").resolve()
     ghostty_target = home / ".config/ghostty/config"
     assert ghostty_target.is_symlink() and ghostty_target.resolve() == (ROOT / "src/home/.config/ghostty/config").resolve()
-    assert any(line.endswith("bootstrap packages apply --yes") for line in log.read_text().splitlines()), log.read_text()
+    if platform.system() == "Linux":
+        assert any(line.endswith("bootstrap packages apply --yes") for line in log.read_text().splitlines()), log.read_text()
+    else:
+        assert brew_log.read_text().splitlines() == ["apply"]
+        assert not any("bootstrap packages" in line for line in log.read_text().splitlines())
     assert "Dotfiles: ok" in approved.stdout
     for label in ("~/.zshrc", "~/.config/zellij/config.kdl", "~/.config/ghostty/config"):
         assert f"✓ Applying {label}" in approved.stdout, approved.stdout
@@ -441,6 +471,7 @@ esac
     assert not any("scripts/dev" in line for line in calls), calls
 
     dot_before_repeat = sum("dot apply --yes" in line for line in log.read_text().splitlines())
+    brew_before_repeat = brew_log.read_text()
     packages_before_repeat = sum("bootstrap packages apply --yes" in line for line in log.read_text().splitlines())
     zoxide_before_repeat = sum(line.endswith(f"install zoxide@{pins['zoxide']}") for line in calls)
     # Simulate a tool removed between runs; noninteractive bootstrap must skip it.
@@ -448,6 +479,7 @@ esac
     before_repeat_sudo = sudo_log.read_text()
     repeated = run()
     assert sudo_log.read_text() == before_repeat_sudo, "No missing OS packages must not refresh APT"
+    assert brew_log.read_text() == brew_before_repeat
     assert repeated.returncode == 0, repeated.stdout
     assert "Dotfiles: ok" in repeated.stdout
     assert "✓ Applying ~/" not in repeated.stdout, repeated.stdout

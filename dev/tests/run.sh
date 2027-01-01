@@ -245,6 +245,11 @@ case "$1" in
 esac
 MISE
     chmod +x "$TEST_ROOT/bin/mise"
+    cat >"$TEST_ROOT/bin/brew" <<'BREW'
+#!/usr/bin/env bash
+[[ "$*" == 'list --formula --versions' || "$*" == 'list --cask --versions' ]]
+BREW
+    chmod +x "$TEST_ROOT/bin/brew"
     # Run twice from elsewhere, with an isolated HOME, on a supported host only.
     if detect_os >/dev/null 2>&1; then
         output=$(cd "$TEST_ROOT/elsewhere" && env HOME="$TEST_ROOT/home" \
@@ -272,6 +277,8 @@ MISE
         python3 "$ROOT/dev/tests/mise-bootstrap-interactive.py"
         python3 "$ROOT/dev/tests/apt-package-plan.py"
         python3 "$ROOT/dev/tests/apt-pin-updates.py"
+        python3 "$ROOT/dev/tests/brew-package-plan.py"
+        python3 "$ROOT/dev/tests/brew-pin-updates.py"
         python3 "$ROOT/dev/tests/login-shell.py"
         python3 "$ROOT/dev/tests/cleanup-interactive.py"
         python3 "$ROOT/dev/tests/cleanup-reset.py"

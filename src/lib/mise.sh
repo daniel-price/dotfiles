@@ -61,12 +61,7 @@ mise_supports_dot() {
 # The wrapper is private, temporary and scoped to this one approved invocation.
 # Refresh APT only when mise actually requests an APT install, not for Flatpak.
 install_reviewed_packages() (
-    local platform=$1 mise=$2 sudo_path scratch
-    if [[ "$platform" != debian ]]; then
-        # Homebrew may invoke its own authentication UI; do not hide it.
-        run_step --terminal-input 'Installing OS packages' "$mise" -C / bootstrap packages apply --yes
-        return $?
-    fi
+    local mise=$1 sudo_path scratch
 
     sudo_path=$(type -P sudo) || {
         error 'sudo is required to install the reviewed OS packages.'
@@ -138,7 +133,7 @@ provision_reviewed_packages() (
             die "Could not prepare reviewed APT pins. See $DOTFILES_LOG_FILE."
         MISE_GLOBAL_CONFIG_FILE="$scratch/mise.toml" apply_reviewed_package_plan "$platform" "$mise"
     else
-        apply_reviewed_package_plan "$platform" "$mise"
+        provision_brew_packages "$root"
     fi
 )
 
@@ -150,7 +145,7 @@ apply_reviewed_package_plan() {
         preview_step "$mise" -C / bootstrap packages apply --dry-run ||
             die 'Could not preview OS package installation.'
         if confirm "Install missing OS packages, upgrade to reviewed versions and configure required sources (full plan in $DOTFILES_LOG_FILE)?"; then
-            install_reviewed_packages "$platform" "$mise" || status=$?
+            install_reviewed_packages "$mise" || status=$?
             if ((status != 0)); then
                 if [[ "$platform" == debian ]]; then
                     report_error "OS package installation failed. Check apt-cache policy for unavailable pins; no unreviewed version is substituted. See $DOTFILES_LOG_FILE."
@@ -167,3 +162,31 @@ apply_reviewed_package_plan() {
         fi
     fi
 }
+
+# Homebrew does not resolve historical exact package versions from a version
+# string. Preview the reviewed local recipes, then apply only that plan.
+provision_brew_packages() (
+    local root=$1 scratch
+    scratch=$(make_temp_dir_physical dotfiles-brew-plan) ||
+        die 'Could not create the private Homebrew package plan.'
+    trap 'rm -rf -- "$scratch"' EXIT
+    command -v brew >/dev/null 2>&1 || die 'Homebrew is required for macOS packages.'
+    python3 "$root/src/lib/brew_packages.py" "$root/src/homebrew" plan \
+        >"$scratch/plan.json" 2>>"$DOTFILES_LOG_FILE" ||
+        die "Could not prepare reviewed Homebrew pins. See $DOTFILES_LOG_FILE."
+    if [[ "$(cat "$scratch/plan.json")" == '[]' ]]; then
+        info 'Reviewed OS packages are already installed.'
+        return 0
+    fi
+    preview_step python3 "$root/src/lib/brew_packages.py" "$root/src/homebrew" preview "$scratch/plan.json" ||
+        die 'Could not preview reviewed Homebrew packages.'
+    if confirm "Install missing OS packages and upgrade to reviewed versions (Homebrew manages dependencies; full plan in $DOTFILES_LOG_FILE)?"; then
+        run_step --terminal-input 'Installing OS packages' python3 "$root/src/lib/brew_packages.py" "$root/src/homebrew" apply "$scratch/plan.json" ||
+            die "Could not install exact reviewed Homebrew packages. No unreviewed version is substituted. See $DOTFILES_LOG_FILE."
+        if ! command -v zsh >/dev/null 2>&1 || ! zsh --version >/dev/null 2>&1; then
+            die 'OS package installation finished but zsh is still unavailable.'
+        fi
+    else
+        log 'Skipped OS package installation.'
+    fi
+)
