@@ -106,7 +106,7 @@ Bootstrap syncs the [LazyVim configuration](https://github.com/daniel-price/lazy
 ,nvim-update
 ```
 
-Updates plugins and commits/pushes the lockfile.
+Close running Neovim sessions first. Updates plugins and Tree-sitter parsers, verifies the lockfile and compiles active parser queries before committing/pushing. If validation fails, it attempts to restore the previous plugins and matching parsers; nothing is pushed.
 
 ## Reset an existing installation
 

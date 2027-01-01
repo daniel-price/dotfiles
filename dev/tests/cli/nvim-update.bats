@@ -62,3 +62,55 @@ MISE
   [ -z "$(git -C "$config" status --porcelain --untracked-files=all)" ]
   [ "$(git -C "$config" rev-list --count HEAD)" -eq 1 ]
 }
+
+@test "headless parser checks await updates and reject incompatible queries" {
+  run nvim --headless -u NONE -l "$BATS_TEST_DIRNAME/../nvim-parsers.lua" "$BATS_TEST_DIRNAME/../../../src/lib/nvim-parsers.lua"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *'Tree-sitter parser scenarios passed'* ]]
+}
+
+@test "query validation failure restores lockfile and parsers without pushing" {
+  [[ "$(uname -s)" == Linux ]] || skip "requires util-linux script"
+  remote="$BATS_TEST_TMPDIR/remote.git"
+  git clone -q --bare "$config" "$remote"
+  git -C "$config" remote set-url origin "$remote"
+  # Keep the real local fetch/push target while presenting the expected origin
+  # only to the checkout validation step.
+  export REAL_GIT="$(command -v git)"
+  export TEST_CONFIG="$config"
+  export TRACE="$BATS_TEST_TMPDIR/trace"
+  cat > "$BATS_TEST_TMPDIR/bin/git" <<'GIT'
+#!/usr/bin/env bash
+if [[ "$*" == "-C $TEST_CONFIG remote get-url origin" ]]; then
+  echo https://github.com/daniel-price/lazyvim.git
+  exit 0
+fi
+if [[ "$*" == "-C $TEST_CONFIG push origin main" ]]; then
+  echo push >> "$TRACE"
+fi
+exec "$REAL_GIT" "$@"
+GIT
+  cat > "$BATS_TEST_TMPDIR/bin/mise" <<'MISE'
+#!/usr/bin/env bash
+if [[ "$*" == *"Lazy! update"* ]]; then
+  echo update >> "$TRACE"
+  printf '{"changed":true}\n' > "$TEST_CONFIG/lazy-lock.json"
+elif [[ "$*" == *"Lazy! restore"* ]]; then
+  echo restore >> "$TRACE"
+elif [[ -n "${DOTFILES_NVIM_PARSER_MODE:-}" ]]; then
+  echo "$DOTFILES_NVIM_PARSER_MODE" >> "$TRACE"
+  if [[ "$DOTFILES_NVIM_PARSER_MODE" == verify ]] && ! grep -qx restore "$TRACE"; then
+    exit 1
+  fi
+fi
+exit 0
+MISE
+  chmod +x "$BATS_TEST_TMPDIR/bin/git" "$BATS_TEST_TMPDIR/bin/mise"
+  run bash -c 'printf y | script -q -e -c "$1" /dev/null' _ "$UPDATE"
+  [ "$status" -ne 0 ]
+  [[ "$output" == *'Neovim validation failed; nothing pushed.'* ]]
+  [ "$(cat "$TRACE")" = "$(printf 'update\nsync\nverify\nrestore\nsync\nverify')" ]
+  [ "$(cat "$config/lazy-lock.json")" = '{}' ]
+  [ -z "$(git -C "$config" status --porcelain)" ]
+  [ "$(git -C "$config" rev-list --count HEAD)" -eq 1 ]
+}
