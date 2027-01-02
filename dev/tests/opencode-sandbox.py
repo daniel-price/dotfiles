@@ -376,6 +376,108 @@ case "$1" in -u) echo 1000 ;; -g) echo 1000 ;; *) /usr/bin/id "$@" ;; esac
     assert any(line.startswith("run ") and state_mount in line and line.endswith("--continue")
                for line in operations())
 
+    # Explicit read-only host paths require validation and separate approval.
+    log.write_text("")
+    read_dir = home / ".config" / "nvim"
+    read_dir.mkdir(parents=True)
+    (read_dir / "init.lua").write_text("-- synthetic config")
+    read_extra = home / ".local" / "share" / "nvim"
+    read_extra.mkdir(parents=True)
+    for invalid in (
+        "relative/path", "/", str(home), str(project), str(home / ".ssh"),
+        str(home / ".config" / "gh"), str(home / ".config"),
+        str(home / ".local" / "state" / "dotfiles"),
+        str(sibling), str(read_dir) + ":ro", str(read_dir) + "\n",
+        str(home / "missing"),
+    ):
+        bad = run(["--read-path", invalid, "--dry-run"])
+        assert bad.returncode != 0, (invalid, bad.stdout)
+    assert not operations(), operations()
+
+    preview_read = run(["--read-path", str(read_dir), "--dry-run"])
+    assert preview_read.returncode == 0 and str(read_dir) in preview_read.stdout, preview_read.stdout
+    assert not operations(), operations()
+
+    declined_read = run(["--read-path", str(read_dir)], answers=(Deny(),))
+    assert declined_read.returncode == 0 and "Declined read-only host path mounts" in declined_read.stdout, declined_read.stdout
+    assert not any(line.startswith("run ") for line in operations()), operations()
+
+    log.write_text("")
+    approved_read = run(["--read-path", str(read_dir), "--read-path", str(read_extra),
+                         "--read-path", str(read_dir)],
+                        answers=(Confirm(), Confirm()))
+    assert approved_read.returncode == 0, approved_read.stdout
+    launch = next(line for line in operations() if line.startswith("run "))
+    read_mounts = [part for part in launch.split()
+                   if part.startswith(f"{home}/") and part.endswith(":ro,nosuid,nodev,noexec")]
+    assert read_mounts == [
+        f"{read_dir}:/tmp/host-ro{read_dir}:ro,nosuid,nodev,noexec",
+        f"{read_extra}:/tmp/host-ro{read_extra}:ro,nosuid,nodev,noexec",
+    ], (read_mounts, launch)
+    assert launch.count("--volume ") == 5, launch
+    assert str(home / ".ssh") not in launch
+
+    # Credential preflight refuses suspicious filenames and token patterns
+    # before any confirmation, dry-run summary or Podman operation.
+    log.write_text("")
+    secret_dir = home / ".config" / "nvim-secrets"
+    secret_dir.mkdir(parents=True)
+    (secret_dir / "init.lua").write_text('key = "ghp_' + "A" * 36 + '"')
+    flagged = run(["--read-path", str(secret_dir), "--dry-run"])
+    assert flagged.returncode != 0 and "GitHub token" in flagged.stdout, flagged.stdout
+    assert "AAAA" not in flagged.stdout, flagged.stdout
+    assert not operations(), operations()
+    (secret_dir / "init.lua").write_text("-- clean now\n")
+    (secret_dir / ".env").write_text("API_KEY=1234567890abcdefghijklmnop\n")
+    flagged_name = run(["--read-path", str(secret_dir), "--dry-run"])
+    assert flagged_name.returncode != 0 and "credential filename" in flagged_name.stdout, flagged_name.stdout
+    assert not operations(), operations()
+    (secret_dir / ".env").unlink()
+    os.mkfifo(secret_dir / "unscannable")
+    incomplete = run(["--read-path", str(secret_dir), "--dry-run"])
+    assert incomplete.returncode != 0 and "scan incomplete" in incomplete.stdout.lower(), incomplete.stdout
+    assert not operations(), operations()
+    (secret_dir / "unscannable").unlink()
+
+    # Large compiled language-server binaries are skipped before the text size cap.
+    binary_dir = home / ".local" / "share" / "nvim" / "lsp"
+    binary_dir.mkdir(parents=True)
+    (binary_dir / "language-server").write_bytes(b"\x7fELF" + b"\0" * (3 * 1024 * 1024))
+    binary_ok = run(["--read-path", str(binary_dir), "--dry-run"])
+    assert binary_ok.returncode == 0, binary_ok.stdout
+    assert not operations(), operations()
+    (binary_dir / "mermaid.min.js").write_bytes(b"var x=" + b"a" * (3 * 1024 * 1024))
+    asset_ok = run(["--read-path", str(binary_dir), "--dry-run"])
+    assert asset_ok.returncode == 0, asset_ok.stdout
+    assert not operations(), operations()
+    (binary_dir / "huge.txt").write_bytes(b"a" * (17 * 1024 * 1024))
+    oversized = run(["--read-path", str(binary_dir), "--dry-run"])
+    assert oversized.returncode != 0 and "file too large to scan" in oversized.stdout, oversized.stdout
+    assert not operations(), operations()
+
+    # Public plugin fixtures, snippets and CI examples contain synthetic secrets.
+    plugin_dir = home / ".local" / "share" / "nvim" / "lazy" / "nvim-lint"
+    (plugin_dir / ".github" / "workflows").mkdir(parents=True)
+    (plugin_dir / "snippets").mkdir()
+    (plugin_dir / "spec").mkdir()
+    (plugin_dir / ".github" / "workflows" / "tests.yml").write_text("url: https://example:password@example.com/repo\n")
+    (plugin_dir / "snippets" / "terraform.json").write_text('"url": "https://user:example@example.com"\n')
+    (plugin_dir / "spec" / "trivy_secret_spec.lua").write_text('local key = "-----BEGIN RSA PRIVATE KEY-----"\n')
+    (plugin_dir / "lua" / "config.lua").parent.mkdir()
+    (plugin_dir / "lua" / "config.lua").write_text("-- clean plugin config\n")
+    fixtures_ok = run(["--read-path", str(plugin_dir), "--dry-run"])
+    assert fixtures_ok.returncode == 0, fixtures_ok.stdout
+    assert not operations(), operations()
+    (plugin_dir / "lua" / "config.lua").write_text('api_key = "aB3dE5fG7hI9jK1lM3nO5pQ7rS9tU1v"\n')
+    real_secret = run(["--read-path", str(plugin_dir), "--dry-run"])
+    assert real_secret.returncode != 0 and "credential assignment" in real_secret.stdout, real_secret.stdout
+    assert not operations(), operations()
+    (plugin_dir / "lua" / "config.lua").write_text("-- clean plugin config\n")
+    (plugin_dir / "spec" / ".env").write_text("API_KEY=1234567890abcdefghijklmnop\n")
+    fixture_filename = run(["--read-path", str(plugin_dir), "--dry-run"])
+    assert fixture_filename.returncode != 0 and "credential filename" in fixture_filename.stdout, fixture_filename.stdout
+    assert not operations(), operations()
+
     # Missing runtime is offered through the reusable mise-backed prerequisite,
     # not an inline apt command or a silent Podman installation.
     podman_template = bin_dir / "podman-template"

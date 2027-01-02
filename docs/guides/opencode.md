@@ -6,6 +6,8 @@ Pop!_OS only. Select the `opencode` [mise module](mise-modules.md).
 cd /path/to/personal-git-repo
 ,opencode --dry-run
 ,opencode
+# Expose a specific host directory read-only, without mounting your home:
+,opencode --read-path ~/.config/nvim
 ```
 
 The launcher offers to install [Podman](podman.md) if missing. The shared
@@ -55,6 +57,34 @@ Changing a build input prompts for a new build; unchanged inputs reuse the cache
 image. Profile images also rebuild when the shared image changes. Session volumes
 are independent of image tags. Older cached images are left untouched.
 
+## Read-only host paths
+
+Pass `--read-path DIR` (repeatable) to inspect specific host directories that
+are outside the selected checkout. Paths must be absolute, resolved directories
+inside your home; the launcher refuses your home root, the project checkout, and
+credential or private state directories (or their parent directories) such as
+`.ssh`, `.gnupg`, `.aws`, `.config/gh`, `.config/atuin`, and dotfiles logs.
+
+Before dry-run or launch, a bounded credential preflight scans each path for
+credential filenames (such as `.env`, `id_ed25519`, `credentials.json`, `*.pem`
+and `*.key`) and obvious secret patterns (private key headers, age secret keys,
+AWS/GitHub/Slack/OpenAI/Anthropic/npm tokens, URL credentials and credential
+assignments). Findings report only relative paths and pattern names, never matched
+values. Compiled binaries, known binary file types and minified web bundles are
+skipped, and pattern checks ignore test fixtures, snippets and CI examples
+(suspicious filenames are still flagged everywhere). The launcher stops if it
+finds potential credentials, encounters an unreadable or oversized text file
+(over 16 MB), or cannot finish the scan; narrow
+`--read-path` or remove the material and retry. Symlinks are not followed outside
+the scanned tree,
+and this preflight is a heuristic, not a guarantee that a directory is secret-free.
+
+Each unique path is mounted at `/tmp/host-ro<absolute-path>` with
+`ro,nosuid,nodev,noexec` and listed for explicit approval before launch.
+`--dry-run` previews the paths without mounting them. Read-only mounts still let
+the agent **read and transmit** file contents to your model provider, so only
+share directories you are comfortable sending off-machine.
+
 ## Credentials
 
 ```sh
@@ -95,6 +125,7 @@ alone. Session and development-cache volumes are not removed.
 ## Isolation
 
 - Only the selected repository and its dedicated OpenCode data and development-cache volumes are mounted read/write; host home and credentials are not mounted.
+- Only explicitly approved `--read-path` directories are visible read-only (noexec) from the host; their contents can still be transmitted to providers.
 - The agent can modify or transmit any file in that repository and use explicitly passed credentials.
 - Outbound networking is enabled. Use a separate VM for untrusted or unattended work.
 - Image versions are pinned by tag, not digest.
