@@ -275,6 +275,7 @@ MISE
         python3 "$ROOT/dev/tests/cleanup-reset.py"
         python3 "$ROOT/dev/tests/opencode-sandbox.py"
         python3 "$ROOT/dev/tests/podman-setup.py"
+        python3 "$ROOT/dev/tests/media-tunnel.py"
         python3 "$ROOT/dev/tests/prompt-setup.py"
         python3 "$ROOT/dev/tests/font-setup.py"
         python3 "$ROOT/dev/tests/keyboard-setup.py"

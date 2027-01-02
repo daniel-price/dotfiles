@@ -25,6 +25,7 @@ nav = [
     { "Repair application icons" = "guides/app-icons.md" },
     { "Manage a secret" = "guides/manage-secret.md" },
     { "Mise modules" = "guides/mise-modules.md" },
+    { "Media server SSH tunnels" = "guides/media-tunnel.md" },
   ] },
   { "Roadmap" = "roadmap.md" },
   { "Reference & history" = "reference/index.md" },

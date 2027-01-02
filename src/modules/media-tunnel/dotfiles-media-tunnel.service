@@ -1,0 +1,12 @@
+[Unit]
+Description=SSH tunnels to the media server
+StartLimitIntervalSec=0
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/ssh -NT -o BatchMode=yes -o StrictHostKeyChecking=yes -o ExitOnForwardFailure=yes -o ConnectTimeout=10 -o ServerAliveInterval=15 -o ServerAliveCountMax=3 -o RemoteCommand=none -o ControlPath=none -o ForkAfterAuthentication=no -o PermitLocalCommand=no -o GatewayPorts=no -L 127.0.0.1:9696:127.0.0.1:9696 -L 127.0.0.1:8989:127.0.0.1:8989 -L 127.0.0.1:7878:127.0.0.1:7878 -L 127.0.0.1:8080:127.0.0.1:8080 -L 127.0.0.1:6767:127.0.0.1:6767 -L 127.0.0.1:8096:127.0.0.1:8096 media-server
+Restart=always
+RestartSec=15s
+
+[Install]
+WantedBy=default.target

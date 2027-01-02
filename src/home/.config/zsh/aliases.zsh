@@ -30,3 +30,6 @@ fi
 
 # doc: alias tc | Display piped output and copy it to the system clipboard using ,copy.
 alias tc='tee >(,copy)'
+
+# doc: alias media-tunnel | Manage the opt-in Linux media server tunnel service.
+alias media-tunnel=',media-tunnel'

@@ -25,6 +25,7 @@ COMMANDS = (
     ("Format shell scripts", "dev/scripts/format.sh"),
     ("Lint shell scripts", "dev/scripts/lint.sh"),
     ("Install Git hooks", "dev/scripts/install-hooks.sh"),
+    ("Media server SSH tunnels", "src/bin/,media-tunnel"),
     ("OpenCode sandbox", "src/modules/opencode/bin/,opencode"),
 )
 

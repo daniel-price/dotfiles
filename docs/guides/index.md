@@ -10,3 +10,4 @@
 - [Mise modules](mise-modules.md)
 - [OpenCode](opencode.md) · [Podman](podman.md)
 - [Secrets](manage-secret.md)
+- [Media server SSH tunnels](media-tunnel.md)

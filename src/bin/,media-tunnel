@@ -1,0 +1,129 @@
+#!/usr/bin/env bash
+# @describe Manage opt-in media server SSH tunnels on a Linux client.
+set -euo pipefail
+
+usage() {
+    printf '%s\n' 'Usage: ,media-tunnel [install HOST USER|start|stop|restart|status|logs|uninstall]' \
+        'Install configures the local media-server SSH alias and enables automatic tunnels at login.' \
+        'With no arguments, start the installed service.' \
+        'Uninstall disables and removes the service, preserving SSH configuration and keys.'
+}
+
+if [[ $# -eq 1 && ( $1 == --help || $1 == -h ) ]]; then
+    usage
+    exit 0
+fi
+
+ROOT=$(git -C "$(dirname "${BASH_SOURCE[0]}")" rev-parse --show-toplevel)
+# shellcheck source=src/lib/common.sh
+source "$ROOT/src/lib/common.sh"
+
+unit=dotfiles-media-tunnel.service
+unit_source="$ROOT/src/modules/media-tunnel/$unit"
+unit_path="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user/$unit"
+
+owned_unit() {
+    [[ -L "$unit_path" && "$(readlink "$unit_path")" == "$unit_source" ]]
+}
+
+configure_alias() {
+    local host=$1 user=$2 config="$HOME/.ssh/config" effective current_host current_user tmp
+    effective=$(ssh -G media-server) || die 'Could not inspect the existing SSH configuration.'
+    current_host=$(awk '$1 == "hostname" { print $2; exit }' <<<"$effective")
+    current_user=$(awk '$1 == "user" { print $2; exit }' <<<"$effective")
+    if [[ "$current_host" == "$host" && "$current_user" == "$user" ]]; then
+        return 0
+    fi
+    [[ "$current_host" == media-server ]] ||
+        die 'Existing media-server alias points elsewhere; resolve the conflict in SSH config first.'
+    if [[ -e "$config" || -L "$config" ]]; then
+        [[ -f "$config" && ! -L "$config" ]] ||
+            die "Refusing to replace non-regular SSH config: $config"
+    fi
+    if ! confirm "Add media-server ($user@$host) to $config, preserving existing entries?"; then
+        return 1
+    fi
+    mkdir -p -m 700 "$HOME/.ssh" || die 'Could not create the SSH directory.'
+    tmp=$(mktemp "$HOME/.ssh/config.XXXXXX") || die 'Could not create temporary SSH config.'
+    # Keep existing global settings in scope and put specific settings before wildcards.
+    if ! { printf 'Host media-server\n    HostName %s\n    User %s\n\nHost *\n' "$host" "$user" &&
+        { [[ ! -e "$config" ]] || cat "$config"; }; } >"$tmp" ||
+        ! chmod 600 "$tmp" || ! mv -f "$tmp" "$config"; then
+        rm -f "$tmp"
+        die 'Could not update SSH config.'
+    fi
+    effective=$(ssh -G media-server) || die 'Could not read the updated SSH config.'
+    current_host=$(awk '$1 == "hostname" { print $2; exit }' <<<"$effective")
+    current_user=$(awk '$1 == "user" { print $2; exit }' <<<"$effective")
+    [[ "$current_host" == "$host" && "$current_user" == "$user" ]] ||
+        die 'SSH alias did not resolve to the requested host and user; check your config.'
+}
+
+install_tunnel() {
+    local host=$1 user=$2 enabled
+    [[ "$host" =~ ^[a-zA-Z0-9][a-zA-Z0-9.-]*$ && "$host" != media-server &&
+        "$user" =~ ^[a-zA-Z_][a-zA-Z0-9_.-]*$ ]] ||
+        die 'Provide a hostname or IPv4 address and an SSH username.'
+    if [[ -e "$unit_path" || -L "$unit_path" ]]; then
+        owned_unit || die "Existing unit is not managed by this checkout: $unit_path"
+    fi
+    if ! configure_alias "$host" "$user"; then
+        log 'Skipped tunnel installation.'
+        return 0
+    fi
+    enabled=$(systemctl --user is-enabled "$unit" 2>/dev/null || :)
+    if owned_unit && [[ "$enabled" == enabled ]] && systemctl --user is-active --quiet "$unit"; then
+        log 'Media tunnel is already enabled and running.'
+        return 0
+    fi
+    # Require the already trusted host key and a usable SSH key; never prompt for
+    # credentials in the background service or change host-key verification.
+    ssh -T -o BatchMode=yes -o StrictHostKeyChecking=yes -o ConnectTimeout=10 \
+        -o RemoteCommand=none -o ControlPath=none -o PermitLocalCommand=no \
+        -o ClearAllForwardings=yes media-server true ||
+        die 'Noninteractive SSH failed. Connect with ssh media-server and verify key authentication first.'
+    if ! confirm "Enable and start $unit on this client at login (six loopback-only forwards)?"; then
+        log 'Skipped tunnel service installation.'
+        return 0
+    fi
+    if ! owned_unit; then
+        mkdir -p "$(dirname "$unit_path")" || die 'Could not create user systemd directory.'
+        ln -s "$unit_source" "$unit_path" || die "Could not link $unit_path."
+    fi
+    systemctl --user daemon-reload || die 'Could not reload user systemd.'
+    systemctl --user enable --now "$unit" || die 'Could not enable/start the tunnel; check media-tunnel status.'
+    log 'Media tunnel enabled. Check media-tunnel status or logs for connection state.'
+}
+
+main() {
+    local action=${1:-start}
+    case "$action" in
+    install) [[ $# -eq 3 ]] || { usage >&2; return 2; } ;;
+    start | stop | restart | status | logs | uninstall) [[ $# -le 1 ]] || { usage >&2; return 2; } ;;
+    *) usage >&2; return 2 ;;
+    esac
+    [[ "$(uname -s)" == Linux ]] || die 'Automatic media tunnels require Linux with a systemd user session.'
+    command -v systemctl >/dev/null || die 'systemctl is unavailable.'
+    systemctl --user show-environment >/dev/null || die 'No running systemd user manager.'
+    if [[ "$action" == install ]]; then
+        install_tunnel "$2" "$3"
+        return
+    fi
+    owned_unit || die 'No tunnel unit managed by this checkout. Run media-tunnel install HOST USER first.'
+    case "$action" in
+    uninstall)
+        if confirm "Disable, stop and remove $unit? SSH config and keys are kept."; then
+            systemctl --user disable --now "$unit" || die 'Could not disable/stop the tunnel.'
+            # Some systemd versions remove the linked unit when disabling it.
+            if owned_unit; then
+                rm "$unit_path" || die "Could not remove $unit_path."
+            fi
+            systemctl --user daemon-reload || die 'Could not reload user systemd.'
+        fi
+        ;;
+    logs) journalctl --user -u "$unit" -n 50 --no-pager ;;
+    *) systemctl --user "$action" "$unit" ;;
+    esac
+}
+
+main "$@"
