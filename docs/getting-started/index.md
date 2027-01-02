@@ -1,6 +1,6 @@
 # Getting started
 
-Pop!_OS and macOS. Requires Git, Bash and curl.
+Pop!_OS and macOS. Requires Git, Bash and curl; Linux also needs Python 3.11 or newer (included on Pop!_OS 24.04).
 
 ## Install
 
@@ -20,11 +20,27 @@ change, is shown explicitly in the bootstrap summary; rerun after resolving it.
 
 See the [generated tool and package inventory](../guides/tools.md#platform-packages)
 for the applications provisioned by bootstrap. Required package managers and
-sources must be available before installing the reviewed packages. After approval,
-Linux bootstrap refreshes the APT package index before installing missing APT
-packages (including with `--no-update`). If the refresh fails, installation stops.
-A Flatpak-only install or a run with no missing packages does not refresh APT;
-bootstrap does not run `apt upgrade`.
+sources must be available before installing the reviewed packages. The exact
+APT pins in `src/mise.toml` currently target Pop!_OS/Ubuntu 24.04 (Noble, amd64).
+Bootstrap accepts newer installed versions, including security patches, without
+downgrading. After approval it refreshes the APT index before installing missing
+packages or upgrading older ones to reviewed versions, even with `--no-update`.
+It never runs `apt upgrade` or installs another version if an exact pin is
+unavailable. A Flatpak-only run does not refresh APT.
+
+If an APT pin is unavailable, inspect `apt-cache policy PACKAGE` and review an
+updated pin rather than forcing a downgrade or changing repositories. Although
+Ubuntu publishes archive snapshots, the tested Pop!_OS mirrors and Ghostty PPA do not
+advertise snapshot support; bootstrap does not change them or silently fall back
+to unreviewed packages. Keep normal system security updates enabled.
+
+The **Review APT pin updates** workflow checks ordinary publications weekly
+(at least seven days old) and Ubuntu security publications daily (no age delay).
+It verifies exact installations in disposable Noble amd64 containers against
+the Ubuntu archive and the Pop!_OS Ubuntu mirror, then opens a review PR.
+It never auto-merges or changes your host. If a pin disappears before its
+replacement is eligible, bootstrap fails closed until an updated pin is reviewed.
+Run the workflow manually from Actions to check sooner.
 
 ## One-time upgrade
 

@@ -97,7 +97,7 @@ apt | apt-get | */apt | */apt-get)
     for arg in "$@"; do
         case "$arg" in
         update)
-            "$DOTFILES_PACKAGE_SUDO" -n "$@" || exit $?
+            "$DOTFILES_PACKAGE_SUDO" -n "$1" -o APT::Update::Error-Mode=any "${@:2}" || exit $?
             : >"$DOTFILES_APT_REFRESHED"
             exit $?
             ;;
@@ -110,7 +110,7 @@ apt | apt-get | */apt | */apt-get)
                 }
                 : >"$DOTFILES_APT_REFRESHED" || exit 1
             fi
-            break
+            exec "$DOTFILES_PACKAGE_SUDO" -n "$1" -o APT::Get::allow-downgrades=false "${@:2}"
             ;;
         esac
     done
@@ -124,3 +124,46 @@ SUDO
         DOTFILES_APT_REFRESHED="$scratch/apt-refreshed" \
         PATH="$scratch:$PATH" "$mise" -C / bootstrap packages apply --yes
 )
+
+# Preview and apply the same reviewed package plan. On Linux, preserve newer
+# installed APT versions by selecting a private package-only mise manifest.
+provision_reviewed_packages() (
+    local platform=$1 mise=$2 root=$3 scratch
+    if [[ "$platform" == debian ]]; then
+        scratch=$(make_temp_dir_physical dotfiles-apt-plan) ||
+            die 'Could not create the private APT plan.'
+        trap 'rm -rf -- "$scratch"' EXIT
+        python3 "$root/src/lib/apt_packages.py" "$MISE_GLOBAL_CONFIG_FILE" \
+            >"$scratch/mise.toml" 2>>"$DOTFILES_LOG_FILE" ||
+            die "Could not prepare reviewed APT pins. See $DOTFILES_LOG_FILE."
+        MISE_GLOBAL_CONFIG_FILE="$scratch/mise.toml" apply_reviewed_package_plan "$platform" "$mise"
+    else
+        apply_reviewed_package_plan "$platform" "$mise"
+    fi
+)
+
+apply_reviewed_package_plan() {
+    local platform=$1 mise=$2 status=0
+    if "$mise" -C / bootstrap packages status --missing >/dev/null 2>&1; then
+        info 'Reviewed OS packages are already installed.'
+    else
+        preview_step "$mise" -C / bootstrap packages apply --dry-run ||
+            die 'Could not preview OS package installation.'
+        if confirm "Install missing OS packages, upgrade to reviewed versions and configure required sources (full plan in $DOTFILES_LOG_FILE)?"; then
+            install_reviewed_packages "$platform" "$mise" || status=$?
+            if ((status != 0)); then
+                if [[ "$platform" == debian ]]; then
+                    report_error "OS package installation failed. Check apt-cache policy for unavailable pins; no unreviewed version is substituted. See $DOTFILES_LOG_FILE."
+                else
+                    report_error "OS package installation failed. See $DOTFILES_LOG_FILE."
+                fi
+                return "$status"
+            fi
+            if ! command -v zsh >/dev/null 2>&1 || ! zsh --version >/dev/null 2>&1; then
+                die 'OS package installation finished but zsh is still unavailable.'
+            fi
+        else
+            log 'Skipped OS package installation.'
+        fi
+    fi
+}

@@ -1,0 +1,29 @@
+name: APT pin installation
+
+on:
+  pull_request:
+    paths:
+      - src/mise.toml
+      - src/lib/apt_packages.py
+      - src/lib/mise.sh
+      - dev/scripts/*apt-pins*
+      - dev/scripts/publish-pin-pr.sh
+      - .github/workflows/apt-pins.yml
+      - .github/workflows/apt-pin-updates.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  install:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: jdx/mise-action@236a21c3b91f5db6d4e174b348674a0f0caac06d # v5
+        with:
+          version: "2026.11.9"
+          install: false
+      - name: Test exact APT pins
+        run: bash dev/scripts/check-apt-pins.sh

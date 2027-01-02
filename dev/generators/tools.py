@@ -38,9 +38,10 @@ def render(machine: Path = ROOT / "src/home/.config/mise/base-tools.toml",
         if heading == "Machine tools":
             packages = tomllib.loads(bootstrap.read_text()).get("bootstrap", {}).get("packages", {})
             if packages:
-                lines += ["", "### Platform packages", "", "| Package | Platform |", "| --- | --- |"]
+                lines += ["", "### Platform packages", "", "| Package | Platform | Version |", "| --- | --- | --- |"]
                 for name, details in packages.items():
                     if not isinstance(details, dict) or not isinstance(details.get("os"), str):
                         raise ValueError(f"Unsupported platform package: {name}")
-                    lines.append(f"| `{markdown(name)}` | `{markdown(details['os'])}` |")
+                    version = details.get("version", "OS-managed")
+                    lines.append(f"| `{markdown(name)}` | `{markdown(details['os'])}` | `{markdown(version)}` |")
     return "\n".join(lines) + "\n"

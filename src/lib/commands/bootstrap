@@ -296,23 +296,9 @@ main() {
         warn 'No Gum pin found; using plain-text progress.'
     fi
 
-    # Normal provisioning starts here; no shell restart is needed.
-    # Package provisioning is a single reviewed mise operation. Always show
-    # the preview and require approval before changing packages or sources.
-    if "$mise" -C / bootstrap packages status --missing >/dev/null 2>&1; then
-        info 'Reviewed OS packages are already installed.'
-    else
-        preview_step "$mise" -C / bootstrap packages apply --dry-run ||
-            die 'Could not preview OS package installation.'
-        if confirm "Install missing OS packages and configure required package sources (full plan in $DOTFILES_LOG_FILE)?"; then
-            install_reviewed_packages "$platform" "$mise" || return $?
-            if ! command -v zsh >/dev/null 2>&1 || ! zsh --version >/dev/null 2>&1; then
-                die 'OS package installation finished but zsh is still unavailable.'
-            fi
-        else
-            log 'Skipped OS package installation.'
-        fi
-    fi
+    # Keep the effective package config private to this operation. The reviewed
+    # machine manifest remains selected for tools and dotfile provisioning.
+    provision_reviewed_packages "$platform" "$mise" "$ROOT" || return $?
 
     # Only install the exact missing pins approved above. Keep individual
     # progress and verification, and install runtime tools after OS packages.
