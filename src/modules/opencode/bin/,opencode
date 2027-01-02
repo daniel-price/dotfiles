@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Execute a coding agent with only one reviewed Git checkout bind-mounted.
+# Execute a coding agent with one reviewed Git checkout bind-mounted read/write,
+# plus explicitly approved host paths mounted read-only.
 # Linux rootless Podman only. No host HOME, SSH keys or container socket mounts.
 set -euo pipefail
 
@@ -12,6 +13,61 @@ source "$ROOT/src/lib/common.sh"
 # Hash actual build inputs, including uncommitted files, with Base's Python.
 image_context_hash() {
     python3 "$ROOT/src/modules/opencode/hash-context.py" "$@"
+}
+
+# Prepare and scan a private copy; only that copy is ever mounted. The
+# outer launcher owns cleanup on success, refusal and interruption.
+scan_read_paths() {
+    [[ /tmp/ != "$project/"* ]] ||
+        die 'The writable checkout must not contain the private snapshot directory.'
+    snapshot_dir=$(mktemp -d /tmp/dotfiles-opencode-read-XXXXXX) ||
+        die 'Could not create a private read-only snapshot.'
+    trap 'rm -rf -- "$snapshot_dir" || status_warning "Could not remove private read-only snapshot."' EXIT
+    trap 'exit 143' TERM
+    trap 'exit 129' HUP
+    trap 'exit 130' INT
+    python3 "$ROOT/src/modules/opencode/scan-read-paths.py" "$snapshot_dir" "$@" ||
+        die 'Refusing read-only host paths with potential credential material or an incomplete scan.'
+}
+
+# Resolve an explicitly requested host path and refuse broad or secret-bearing
+# scopes. Callers must have already resolved $home and $project.
+validate_read_path() {
+    local input=$1 resolved rel existing denied duplicate=false
+    [[ "$input" == /* ]] ||
+        die '--read-path requires an absolute path.'
+    [[ "$input" != *:* && "$input" != *$'\n'* && "$input" != *$'\r'* ]] ||
+        die '--read-path contains unsupported characters.'
+    resolved=$(CDPATH='' cd -- "$input" 2>/dev/null && pwd -P) ||
+        die "Read path is not an accessible directory: $input"
+    [[ "$resolved" != *:* && "$resolved" != *$'\n'* && "$resolved" != *$'\r'* ]] ||
+        die 'Resolved read path contains unsupported characters.'
+    [[ "$resolved" == "$home/"* ]] ||
+        die "Read path must be inside your home directory: $input"
+    [[ "$resolved/" != "$project/"* && "$project/" != "$resolved/"* ]] ||
+        die 'Read paths must not overlap the writable project checkout.'
+    rel=${resolved#"$home/"}
+    # Refuse both protected directories and their ancestors, so mounting
+    # ~/.config cannot expose ~/.config/gh or ~/.config/atuin.
+    for denied in .git .ssh .gnupg .aws .kube .git-credentials .netrc \
+        .config/gh .config/atuin .local/share/atuin .config/dotfiles .local/state/dotfiles \
+        .docker .config/gcloud .local/share/keyrings .config/Bitwarden .password-store; do
+        case "/$rel/" in
+        *"/$denied/"*)
+            die "Refusing to mount a credential or private state directory: $input"
+            ;;
+        esac
+        case "/$denied/" in
+        *"/$rel/"*)
+            die "Refusing to mount a credential or private state directory: $input"
+            ;;
+        esac
+    done
+    for existing in "${read_paths[@]+"${read_paths[@]}"}"; do
+        [[ "$existing" != "$resolved" ]] || duplicate=true
+    done
+    [[ "$duplicate" == false ]] || return 0
+    printf '%s\n' "$resolved"
 }
 
 # Keep the attached TUI interactive; capture only allowlisted failure metadata,
@@ -96,10 +152,12 @@ run_opencode() (
 main() {
     usage() {
         printf '%s\n' \
-            'Usage: ,opencode [--profile-dir DIR] [--project DIR] [--credential-env NAME] [-c|--continue|-s SESSION|--session SESSION] [--dry-run|--help]' \
+            'Usage: ,opencode [--profile-dir DIR] [--project DIR] [--read-path DIR] [--credential-env NAME] [-c|--continue|-s SESSION|--session SESSION] [--dry-run|--help]' \
             'Run OpenCode in rootless Podman with a single writable Git checkout.' \
+            'Repeat --read-path to mount scanned text snapshots read-only (noexec).' \
+            'Read-only snapshots require offline Gitleaks preflight before dry-run or launch.' \
             'Dry-run makes no network requests or Podman changes.' \
-            'Normal runs separately confirm image pull, build and agent launch.' \
+            'Normal runs separately confirm image pull, build, read-only paths and agent launch.' \
             'Resume the last session with -c/--continue, or a specific session with -s/--session SESSION.' \
             'OpenCode data and development caches persist per project and profile.' \
             'Credential environment names: ANTHROPIC_API_KEY, OPENAI_API_KEY, OPENROUTER_API_KEY.'
@@ -116,6 +174,8 @@ main() {
     session=
     continue_session=false
     credential_names=()
+    read_path_inputs=()
+    read_paths=()
     while [[ $# -gt 0 ]]; do
         case "$1" in
         --help|-h)
@@ -141,6 +201,11 @@ main() {
             esac
             [[ -n "${!2:-}" ]] || die "Credential variable $2 is not set or is empty."
             credential_names+=("$2")
+            shift 2
+            ;;
+        --read-path)
+            [[ $# -ge 2 && -n "$2" ]] || die '--read-path requires a directory.'
+            read_path_inputs+=("$2")
             shift 2
             ;;
         -s|--session)
@@ -172,6 +237,13 @@ main() {
     [[ -n "${HOME:-}" && -d "$HOME" ]] || die 'HOME must be an existing directory.'
     home=$(CDPATH='' cd -- "$HOME" && pwd -P) || die 'Could not resolve HOME.'
     [[ "$project" != "$home" ]] || die 'Refusing to mount the host home directory.'
+    for input in "${read_path_inputs[@]+"${read_path_inputs[@]}"}"; do
+        path=$(validate_read_path "$input")
+        [[ -z "$path" ]] || read_paths+=("$path")
+    done
+    if (( ${#read_paths[@]} > 0 )); then
+        scan_read_paths "${read_paths[@]}"
+    fi
     # Require a normal Git root, not its parent or a linked worktree pointing at
     # .git metadata stored outside the mount. Avoid broad accidental mounts.
     [[ -d "$project/.git" && ! -L "$project/.git" ]] ||
@@ -214,6 +286,10 @@ main() {
     log 'Default rootless container network allows outbound traffic; project files can be sent to providers.'
     if [[ -n "${credential_names[*]-}" ]]; then
         log "Explicitly forwarded credential variable names: ${credential_names[*]} (values not printed)."
+    fi
+    if (( ${#read_paths[@]} > 0 )); then
+        log "Explicit read-only host paths: ${read_paths[*]}"
+        log 'Only the scanned text snapshots are exposed; contents can be transmitted to providers.'
     fi
     if [[ "$dry_run" == true ]]; then
         log 'Read-only preview; no image pull, build or container launch.'
@@ -266,6 +342,17 @@ main() {
             --tag "$image" "$profile_context" || die 'OpenCode profile image build failed.'
     fi
 
+    if (( ${#read_paths[@]} > 0 )); then
+        printf 'Read-only host paths to expose to the agent (may be transmitted to your model provider):\n' >&2
+        for path in "${read_paths[@]}"; do
+            printf '  %s\n' "$path" >&2
+        done
+        if ! confirm 'Mount scanned text snapshots of the listed paths read-only (noexec) inside the OpenCode container?'; then
+            log 'Declined read-only host path mounts.'
+            exit 0
+        fi
+    fi
+
     if ! confirm "Trust this project's mise configuration for this launch, install its tools (may execute project code), and run OpenCode on $project with write access, outbound network and persistent data?"; then
         log 'Declined agent launch.'
         exit 0
@@ -285,6 +372,11 @@ main() {
     )
     for name in "${credential_names[@]+"${credential_names[@]}"}"; do
         run_args+=(--env "$name")
+    done
+    local index=0
+    for path in "${read_paths[@]+"${read_paths[@]}"}"; do
+        run_args+=(--volume "$snapshot_dir/content/$index:/tmp/host-ro$path:ro,nosuid,nodev,noexec")
+        index=$((index + 1))
     done
     run_args+=("$image")
     if [[ -n "$session" ]]; then

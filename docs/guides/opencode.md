@@ -6,6 +6,8 @@ Pop!_OS only. Select the `opencode` [mise module](mise-modules.md).
 cd /path/to/personal-git-repo
 ,opencode --dry-run
 ,opencode
+# Expose a specific host directory read-only, without mounting your home:
+,opencode --read-path ~/.config/nvim
 ```
 
 The launcher offers to install [Podman](podman.md) if missing. The shared
@@ -55,6 +57,38 @@ Changing a build input prompts for a new build; unchanged inputs reuse the cache
 image. Profile images also rebuild when the shared image changes. Session volumes
 are independent of image tags. Older cached images are left untouched.
 
+## Read-only host paths
+
+Pass `--read-path DIR` (repeatable) to inspect specific host directories that
+are outside the selected checkout. Paths must be absolute, resolved directories
+inside your home; the launcher refuses your home root, the project checkout, and
+credential or private state directories (or their parent directories) such as
+`.ssh`, `.gnupg`, `.aws`, `.config/gh`, `.config/atuin`, and dotfiles logs.
+
+Before dry-run or launch, the launcher creates a private temporary snapshot
+containing bounded UTF-8 text files. Symlinks, Git metadata and binary files
+are omitted from the snapshot (never mounted); sensitive names such as
+`.env`, `id_ed25519`, `credentials.json` and `*.pem` are refused. Text in
+test fixtures, snippets, dependencies and minified assets is not exempted by
+the wrapper. Individual text files are limited to 16 MiB, the snapshot to
+256 MiB and 50,000 entries. Narrow the scope if limits are exceeded.
+
+The pinned Base Gitleaks tool scans the snapshot with its built-in detection
+rules and bounded decoding, inside an isolated Linux network namespace
+(`unshare`). No scanner output or matched secret values are logged.
+Missing tools, unsupported network namespaces, findings, timeouts, or scan
+errors block launch; run the reviewed bootstrap if Gitleaks is missing.
+No scanning tool can guarantee that content is free of secrets.
+
+Each approved snapshot is mounted at `/tmp/host-ro<absolute-path>` with
+`ro,nosuid,nodev,noexec`. Subsequent host changes are not visible; restart
+to refresh. The temporary copy is deleted on normal exit or refusal
+(and catchable termination); an abrupt kill can leave a private temporary
+directory in `/tmp`. Dry-run creates and deletes the same snapshot without
+touching Podman. Read-only mounts still let the agent **read and transmit**
+file contents to your model provider, so only share material you are willing
+to send off-machine.
+
 ## Credentials
 
 ```sh
@@ -95,6 +129,7 @@ alone. Session and development-cache volumes are not removed.
 ## Isolation
 
 - Only the selected repository and its dedicated OpenCode data and development-cache volumes are mounted read/write; host home and credentials are not mounted.
+- Only explicitly approved, scanned `--read-path` text snapshots are visible read-only (noexec); their contents can still be transmitted to providers.
 - The agent can modify or transmit any file in that repository and use explicitly passed credentials.
 - Outbound networking is enabled. Use a separate VM for untrusted or unattended work.
 - Image versions are pinned by tag, not digest.

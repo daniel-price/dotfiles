@@ -84,6 +84,22 @@ case "$1" in
       stty raw -echo || exit 36
       exit "$MOCK_EXIT_CODE"
     fi
+    for arg in "$@"; do
+      case "$arg" in
+        /tmp/dotfiles-opencode-read-*:/tmp/host-ro* )
+          snapshot=${arg%%:*}
+          [[ -d "$snapshot" ]] || exit 40
+          if [[ "$snapshot" == */content/0 ]]; then
+            [[ -f "$snapshot/init.lua" && ! -L "$snapshot/init.lua" ]] || exit 41
+            [[ ! -e "$snapshot/linked-key" ]] || exit 42
+            original=${arg#*:/tmp/host-ro}
+            original=${original%:ro,nosuid,nodev,noexec}
+            printf '%s\\n' 'later host change' > "$original/init.lua"
+            [[ "$(cat "$snapshot/init.lua")" == "-- synthetic config" ]] || exit 43
+          fi
+          ;;
+      esac
+    done
     printf '%s\\n' 'AGENT_MOCK_LAUNCHED'
     ;;
   inspect) printf 'exited %s %s\\n' "${MOCK_EXIT_CODE:-0}" "${MOCK_OOM:-false}" ;;
@@ -102,6 +118,37 @@ if [[ "$1" == -s ]]; then echo "${MOCK_KERNEL:-Linux}"; else /usr/bin/uname "$@"
 case "$1" in -u) echo 1000 ;; -g) echo 1000 ;; *) /usr/bin/id "$@" ;; esac
 ''')
     fake_id.chmod(0o755)
+
+    # Scanner integration is exercised with a deterministic offline test double;
+    # no network namespaces or installed Gitleaks binary required by this suite.
+    unshare = bin_dir / "unshare"
+    unshare.write_text('''#!/usr/bin/env bash
+[[ "$1 $2 $3 $4" == "--user --map-current-user --net --" ]] || exit 99
+shift 4
+exec "$@"
+''')
+    unshare.chmod(0o755)
+    scanner = bin_dir / "gitleaks"
+    scanner.write_text(f'''#!{sys.executable}
+import sys
+from pathlib import Path
+args = sys.argv[1:]
+assert args[0] == "dir" and "--redact=100" in args
+assert "--ignore-gitleaks-allow" in args
+assert "--max-decode-depth=2" in args and "--exit-code=42" in args
+root = Path(args[-1])
+assert Path(args[args.index("--config") + 1]).parent == root.parent
+assert not Path(args[args.index("--gitleaks-ignore-path") + 1]).stat().st_size
+for file in root.rglob("*"):
+    if file.is_file():
+        data = file.read_text()
+        if "MOCK_SCANNER_ERROR" in data:
+            sys.exit(3)
+        if "ghp_" in data or "PRIVATE KEY" in data:
+            print("synthetic finding must never appear in launcher output")
+            sys.exit(42)
+''')
+    scanner.chmod(0o755)
 
     env = dict(os.environ)
     env.update({"HOME": str(home), "PATH": str(bin_dir) + os.pathsep + os.environ["PATH"],
@@ -375,6 +422,115 @@ case "$1" in -u) echo 1000 ;; -g) echo 1000 ;; *) /usr/bin/id "$@" ;; esac
     assert not any(line.startswith(("pull ", "build ")) for line in operations())
     assert any(line.startswith("run ") and state_mount in line and line.endswith("--continue")
                for line in operations())
+
+    # Explicit read-only host paths require validation and separate approval.
+    log.write_text("")
+    read_dir = home / ".config" / "nvim"
+    read_dir.mkdir(parents=True)
+    (read_dir / "init.lua").write_text("-- synthetic config")
+    (read_dir / "linked-key").symlink_to(home / ".ssh" / "id_ed25519")
+    read_extra = home / ".local" / "share" / "nvim"
+    read_extra.mkdir(parents=True)
+    for invalid in (
+        "relative/path", "/", str(home), str(project), str(home / ".ssh"),
+        str(home / ".config" / "gh"), str(home / ".config"),
+        str(home / ".local" / "state" / "dotfiles"),
+        str(sibling), str(read_dir) + ":ro", str(read_dir) + "\n",
+        str(home / "missing"),
+    ):
+        bad = run(["--read-path", invalid, "--dry-run"])
+        assert bad.returncode != 0, (invalid, bad.stdout)
+    assert not operations(), operations()
+
+    preview_read = run(["--read-path", str(read_dir), "--dry-run"])
+    assert preview_read.returncode == 0 and str(read_dir) in preview_read.stdout, preview_read.stdout
+    assert not operations(), operations()
+
+    declined_read = run(["--read-path", str(read_dir)], answers=(Deny(),))
+    assert declined_read.returncode == 0 and "Declined read-only host path mounts" in declined_read.stdout, declined_read.stdout
+    assert not any(line.startswith("run ") for line in operations()), operations()
+
+    log.write_text("")
+    approved_read = run(["--read-path", str(read_dir), "--read-path", str(read_extra),
+                         "--read-path", str(read_dir)],
+                        answers=(Confirm(), Confirm()))
+    assert approved_read.returncode == 0, approved_read.stdout
+    launch = next(line for line in operations() if line.startswith("run "))
+    read_mounts = [part for part in launch.split()
+                   if part.startswith("/tmp/dotfiles-opencode-read-") and part.endswith(":ro,nosuid,nodev,noexec")]
+    assert len(read_mounts) == 2, launch
+    sources = []
+    for index, (mount, original) in enumerate(zip(read_mounts, (read_dir, read_extra))):
+        source, dest, flags = mount.split(":")
+        assert source.endswith(f"/content/{index}") and source != str(original)
+        assert dest == f"/tmp/host-ro{original}" and flags == "ro,nosuid,nodev,noexec"
+        sources.append(Path(source))
+    assert not sources[0].parent.parent.exists(), "snapshot was not cleaned up"
+    assert (read_dir / "init.lua").read_text() == "later host change\n"
+    assert launch.count("--volume ") == 5, launch
+    assert str(home / ".ssh") not in launch
+
+    # Credential preflight refuses suspicious filenames and token patterns
+    # before any confirmation, dry-run summary or Podman operation.
+    log.write_text("")
+    secret_dir = home / ".config" / "nvim-secrets"
+    secret_dir.mkdir(parents=True)
+    (secret_dir / "init.lua").write_text('key = "ghp_' + "A" * 36 + '"')
+    flagged = run(["--read-path", str(secret_dir), "--dry-run"])
+    assert flagged.returncode != 0 and "Gitleaks detected potential credentials" in flagged.stdout, flagged.stdout
+    assert "AAAA" not in flagged.stdout and "synthetic finding" not in flagged.stdout, flagged.stdout
+    assert not operations(), operations()
+    (secret_dir / "init.lua").write_text("-- clean now\n")
+    (secret_dir / ".env").write_text("API_KEY=1234567890abcdefghijklmnop\n")
+    flagged_name = run(["--read-path", str(secret_dir), "--dry-run"])
+    assert flagged_name.returncode != 0 and "credential filename" in flagged_name.stdout, flagged_name.stdout
+    assert not operations(), operations()
+    (secret_dir / ".env").unlink()
+    os.mkfifo(secret_dir / "unscannable")
+    incomplete = run(["--read-path", str(secret_dir), "--dry-run"])
+    assert incomplete.returncode != 0 and "scan incomplete" in incomplete.stdout.lower(), incomplete.stdout
+    assert not operations(), operations()
+    (secret_dir / "unscannable").unlink()
+
+    # Large compiled language-server binaries are skipped before the text size cap.
+    binary_dir = home / ".local" / "share" / "nvim" / "lsp"
+    binary_dir.mkdir(parents=True)
+    (binary_dir / "language-server").write_bytes(b"\x7fELF" + b"\0" * (3 * 1024 * 1024))
+    binary_ok = run(["--read-path", str(binary_dir), "--dry-run"])
+    assert binary_ok.returncode == 0 and "1 binary" in binary_ok.stdout, binary_ok.stdout
+    assert not operations(), operations()
+    (binary_dir / "mermaid.min.js").write_bytes(b"var x=" + b"a" * (3 * 1024 * 1024))
+    asset_ok = run(["--read-path", str(binary_dir), "--dry-run"])
+    assert asset_ok.returncode == 0, asset_ok.stdout
+    assert not operations(), operations()
+    (binary_dir / "huge.txt").write_bytes(b"a" * (17 * 1024 * 1024))
+    oversized = run(["--read-path", str(binary_dir), "--dry-run"])
+    assert oversized.returncode != 0 and "file too large to scan" in oversized.stdout, oversized.stdout
+    assert not operations(), operations()
+
+    # No blanket fixture or generated-text exemptions; scan even these files.
+    plugin_dir = home / ".local" / "share" / "nvim" / "lazy" / "nvim-lint"
+    for relative in (".github/workflows/tests.yml", "snippets/terraform.json",
+                     "spec/key_spec.lua", "node_modules/config.js", "file.min.js"):
+        fixture = plugin_dir / relative
+        fixture.parent.mkdir(parents=True, exist_ok=True)
+        fixture.write_text("ghp_" + "A" * 36)
+        flagged = run(["--read-path", str(plugin_dir), "--dry-run"])
+        assert flagged.returncode != 0 and "Gitleaks detected" in flagged.stdout, flagged.stdout
+        fixture.unlink()
+    (plugin_dir / "spec" / ".env").write_text("synthetic")
+    flagged = run(["--read-path", str(plugin_dir), "--dry-run"])
+    assert flagged.returncode != 0 and "credential filename" in flagged.stdout, flagged.stdout
+    (plugin_dir / "spec" / ".env").unlink()
+    (plugin_dir / "config").write_text("MOCK_SCANNER_ERROR")
+    failed_scan = run(["--read-path", str(plugin_dir), "--dry-run"])
+    assert failed_scan.returncode != 0 and "offline network isolation failed" in failed_scan.stdout, failed_scan.stdout
+    assert not operations(), operations()
+    (plugin_dir / "config").write_text("clean")
+    unshare.write_text("#!/usr/bin/env bash\nexit 1\n")
+    isolated = run(["--read-path", str(plugin_dir), "--dry-run"])
+    assert isolated.returncode != 0 and "offline network isolation failed" in isolated.stdout, isolated.stdout
+    assert not operations(), operations()
 
     # Missing runtime is offered through the reusable mise-backed prerequisite,
     # not an inline apt command or a silent Podman installation.
