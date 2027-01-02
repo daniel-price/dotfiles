@@ -20,6 +20,7 @@
 [interactive]
     diffFilter = "if command -v delta >/dev/null 2>&1; then exec delta --color-only --features=interactive --navigate; else exec cat; fi"
 [delta]
+    paging = never
     features = decorations
     navigate = true
 [delta "interactive"]
