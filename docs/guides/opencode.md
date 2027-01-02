@@ -65,25 +65,29 @@ inside your home; the launcher refuses your home root, the project checkout, and
 credential or private state directories (or their parent directories) such as
 `.ssh`, `.gnupg`, `.aws`, `.config/gh`, `.config/atuin`, and dotfiles logs.
 
-Before dry-run or launch, a bounded credential preflight scans each path for
-credential filenames (such as `.env`, `id_ed25519`, `credentials.json`, `*.pem`
-and `*.key`) and obvious secret patterns (private key headers, age secret keys,
-AWS/GitHub/Slack/OpenAI/Anthropic/npm tokens, URL credentials and credential
-assignments). Findings report only relative paths and pattern names, never matched
-values. Compiled binaries, known binary file types and minified web bundles are
-skipped, and pattern checks ignore test fixtures, snippets and CI examples
-(suspicious filenames are still flagged everywhere). The launcher stops if it
-finds potential credentials, encounters an unreadable or oversized text file
-(over 16 MB), or cannot finish the scan; narrow
-`--read-path` or remove the material and retry. Symlinks are not followed outside
-the scanned tree,
-and this preflight is a heuristic, not a guarantee that a directory is secret-free.
+Before dry-run or launch, the launcher creates a private temporary snapshot
+containing bounded UTF-8 text files. Symlinks, Git metadata and binary files
+are omitted from the snapshot (never mounted); sensitive names such as
+`.env`, `id_ed25519`, `credentials.json` and `*.pem` are refused. Text in
+test fixtures, snippets, dependencies and minified assets is not exempted by
+the wrapper. Individual text files are limited to 16 MiB, the snapshot to
+256 MiB and 50,000 entries. Narrow the scope if limits are exceeded.
 
-Each unique path is mounted at `/tmp/host-ro<absolute-path>` with
-`ro,nosuid,nodev,noexec` and listed for explicit approval before launch.
-`--dry-run` previews the paths without mounting them. Read-only mounts still let
-the agent **read and transmit** file contents to your model provider, so only
-share directories you are comfortable sending off-machine.
+The pinned Base Gitleaks tool scans the snapshot with its built-in detection
+rules and bounded decoding, inside an isolated Linux network namespace
+(`unshare`). No scanner output or matched secret values are logged.
+Missing tools, unsupported network namespaces, findings, timeouts, or scan
+errors block launch; run the reviewed bootstrap if Gitleaks is missing.
+No scanning tool can guarantee that content is free of secrets.
+
+Each approved snapshot is mounted at `/tmp/host-ro<absolute-path>` with
+`ro,nosuid,nodev,noexec`. Subsequent host changes are not visible; restart
+to refresh. The temporary copy is deleted on normal exit or refusal
+(and catchable termination); an abrupt kill can leave a private temporary
+directory in `/tmp`. Dry-run creates and deletes the same snapshot without
+touching Podman. Read-only mounts still let the agent **read and transmit**
+file contents to your model provider, so only share material you are willing
+to send off-machine.
 
 ## Credentials
 
@@ -125,7 +129,7 @@ alone. Session and development-cache volumes are not removed.
 ## Isolation
 
 - Only the selected repository and its dedicated OpenCode data and development-cache volumes are mounted read/write; host home and credentials are not mounted.
-- Only explicitly approved `--read-path` directories are visible read-only (noexec) from the host; their contents can still be transmitted to providers.
+- Only explicitly approved, scanned `--read-path` text snapshots are visible read-only (noexec); their contents can still be transmitted to providers.
 - The agent can modify or transmit any file in that repository and use explicitly passed credentials.
 - Outbound networking is enabled. Use a separate VM for untrusted or unattended work.
 - Image versions are pinned by tag, not digest.

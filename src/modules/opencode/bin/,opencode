@@ -15,10 +15,18 @@ image_context_hash() {
     python3 "$ROOT/src/modules/opencode/hash-context.py" "$@"
 }
 
-# Bounded credential preflight for approved read-only paths. Prints locations
-# and label names only, never matched values, and fails closed on incomplete scans.
+# Prepare and scan a private copy; only that copy is ever mounted. The
+# outer launcher owns cleanup on success, refusal and interruption.
 scan_read_paths() {
-    python3 "$ROOT/src/modules/opencode/scan-read-paths.py" "$@" ||
+    [[ /tmp/ != "$project/"* ]] ||
+        die 'The writable checkout must not contain the private snapshot directory.'
+    snapshot_dir=$(mktemp -d /tmp/dotfiles-opencode-read-XXXXXX) ||
+        die 'Could not create a private read-only snapshot.'
+    trap 'rm -rf -- "$snapshot_dir" || status_warning "Could not remove private read-only snapshot."' EXIT
+    trap 'exit 143' TERM
+    trap 'exit 129' HUP
+    trap 'exit 130' INT
+    python3 "$ROOT/src/modules/opencode/scan-read-paths.py" "$snapshot_dir" "$@" ||
         die 'Refusing read-only host paths with potential credential material or an incomplete scan.'
 }
 
@@ -32,15 +40,18 @@ validate_read_path() {
         die '--read-path contains unsupported characters.'
     resolved=$(CDPATH='' cd -- "$input" 2>/dev/null && pwd -P) ||
         die "Read path is not an accessible directory: $input"
+    [[ "$resolved" != *:* && "$resolved" != *$'\n'* && "$resolved" != *$'\r'* ]] ||
+        die 'Resolved read path contains unsupported characters.'
     [[ "$resolved" == "$home/"* ]] ||
         die "Read path must be inside your home directory: $input"
-    [[ "$resolved" != "$project" ]] ||
-        die 'The project checkout is already mounted read/write.'
+    [[ "$resolved/" != "$project/"* && "$project/" != "$resolved/"* ]] ||
+        die 'Read paths must not overlap the writable project checkout.'
     rel=${resolved#"$home/"}
     # Refuse both protected directories and their ancestors, so mounting
     # ~/.config cannot expose ~/.config/gh or ~/.config/atuin.
-    for denied in .ssh .gnupg .aws .kube .git-credentials .netrc \
-        .config/gh .config/atuin .local/share/atuin .config/dotfiles .local/state/dotfiles; do
+    for denied in .git .ssh .gnupg .aws .kube .git-credentials .netrc \
+        .config/gh .config/atuin .local/share/atuin .config/dotfiles .local/state/dotfiles \
+        .docker .config/gcloud .local/share/keyrings .config/Bitwarden .password-store; do
         case "/$rel/" in
         *"/$denied/"*)
             die "Refusing to mount a credential or private state directory: $input"
@@ -143,8 +154,8 @@ main() {
         printf '%s\n' \
             'Usage: ,opencode [--profile-dir DIR] [--project DIR] [--read-path DIR] [--credential-env NAME] [-c|--continue|-s SESSION|--session SESSION] [--dry-run|--help]' \
             'Run OpenCode in rootless Podman with a single writable Git checkout.' \
-            'Repeat --read-path to mount explicitly approved host directories read-only (noexec).' \
-            'Read-only paths are preflighted for credential material before dry-run or launch.' \
+            'Repeat --read-path to mount scanned text snapshots read-only (noexec).' \
+            'Read-only snapshots require offline Gitleaks preflight before dry-run or launch.' \
             'Dry-run makes no network requests or Podman changes.' \
             'Normal runs separately confirm image pull, build, read-only paths and agent launch.' \
             'Resume the last session with -c/--continue, or a specific session with -s/--session SESSION.' \
@@ -278,7 +289,7 @@ main() {
     fi
     if (( ${#read_paths[@]} > 0 )); then
         log "Explicit read-only host paths: ${read_paths[*]}"
-        log 'Read-only mounts are visible to the agent and can be transmitted to providers.'
+        log 'Only the scanned text snapshots are exposed; contents can be transmitted to providers.'
     fi
     if [[ "$dry_run" == true ]]; then
         log 'Read-only preview; no image pull, build or container launch.'
@@ -336,7 +347,7 @@ main() {
         for path in "${read_paths[@]}"; do
             printf '  %s\n' "$path" >&2
         done
-        if ! confirm 'Mount the listed host paths read-only (noexec) inside the OpenCode container?'; then
+        if ! confirm 'Mount scanned text snapshots of the listed paths read-only (noexec) inside the OpenCode container?'; then
             log 'Declined read-only host path mounts.'
             exit 0
         fi
@@ -362,8 +373,10 @@ main() {
     for name in "${credential_names[@]+"${credential_names[@]}"}"; do
         run_args+=(--env "$name")
     done
+    local index=0
     for path in "${read_paths[@]+"${read_paths[@]}"}"; do
-        run_args+=(--volume "$path:/tmp/host-ro$path:ro,nosuid,nodev,noexec")
+        run_args+=(--volume "$snapshot_dir/content/$index:/tmp/host-ro$path:ro,nosuid,nodev,noexec")
+        index=$((index + 1))
     done
     run_args+=("$image")
     if [[ -n "$session" ]]; then
