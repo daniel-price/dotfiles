@@ -141,6 +141,15 @@ nvim_verify_plugins() {
     "$mise" -C / exec -- nvim --headless "$@" -c "$verify" -c 'qa!'
 }
 
+# Run parser synchronization and validation in separate Neovim processes.
+nvim_check_parsers() {
+    local mise=$1 lib_dir=$2 mode=$3
+    DOTFILES_NVIM_PARSER_SCRIPT="$lib_dir/nvim-parsers.lua" DOTFILES_NVIM_PARSER_MODE="$mode" \
+        "$mise" -C / exec -- nvim --headless \
+        -c 'lua local ok,err=xpcall(function() dofile(vim.env.DOTFILES_NVIM_PARSER_SCRIPT)[vim.env.DOTFILES_NVIM_PARSER_MODE]() end, debug.traceback); if not ok then vim.api.nvim_err_writeln(err); vim.cmd("cquit 1") end' \
+        -c 'qa!'
+}
+
 # Surface Mason failures that would otherwise stay inside captured Neovim output.
 nvim_report_mason_failure() {
     local file=$1 detail=''

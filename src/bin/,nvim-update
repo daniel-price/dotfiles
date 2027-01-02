@@ -16,8 +16,8 @@ main() {
 
     if [[ "${1:-}" == --help && $# -eq 1 ]]; then
         printf '%s\n' 'Usage: ,nvim-update' \
-            'Approve updating LazyVim plugins, validate, commit lazy-lock.json and push main.' \
-            'Requires a clean main checkout. Failed validation restores previous plugins.'
+            'Approve updating LazyVim plugins and Tree-sitter parsers, validate, commit lazy-lock.json and push main.' \
+            'Requires a clean main checkout. Failed validation attempts to restore previous plugins and matching parsers.'
         return 0
     fi
     [[ $# -eq 0 ]] || die 'Unexpected argument. Use --help for usage.'
@@ -29,7 +29,7 @@ main() {
     "$mise" -C / exec -- nvim --version >/dev/null ||
         die 'Pinned Neovim is not installed.'
 
-    if ! confirm 'Update Neovim plugins, validate, commit lazy-lock.json and push main?'; then
+    if ! confirm 'Update Neovim plugins and Tree-sitter parsers, validate, commit lazy-lock.json and push main?'; then
         log 'No changes made.'
         return 0
     fi
@@ -44,7 +44,12 @@ main() {
         "$mise" -C / exec -- nvim --headless -c 'Lazy! restore' -c 'qa!' ||
             failed=1
         if [[ "$failed" -eq 0 ]]; then
-            log 'Restored previous lockfile and plugin versions.'
+            nvim_check_parsers "$mise" "$ROOT/src/lib" sync &&
+                nvim_check_parsers "$mise" "$ROOT/src/lib" verify &&
+                nvim_verify_plugins "$mise" || failed=1
+        fi
+        if [[ "$failed" -eq 0 ]]; then
+            log 'Restored previous lockfile, plugin versions and matching parsers.'
         else
             printf '[error] Rollback was incomplete; inspect LazyVim manually.\n' >&2
         fi
@@ -55,14 +60,18 @@ main() {
         die 'Neovim plugin update failed; nothing pushed.'
     fi
 
-    if ! nvim_verify_plugins "$mise"; then
+    if ! nvim_check_parsers "$mise" "$ROOT/src/lib" sync; then
+        rollback
+        die 'Neovim parser update failed; nothing pushed.'
+    fi
+    if ! nvim_verify_plugins "$mise" || ! nvim_check_parsers "$mise" "$ROOT/src/lib" verify; then
         rollback
         die 'Neovim validation failed; nothing pushed.'
     fi
 
     changes=$(git -C "$config" status --porcelain --untracked-files=all)
     if [[ -z "$changes" ]]; then
-        log 'Plugins are already up to date. No commit or push needed.'
+        log 'Plugins already up to date; parsers updated and validated. No commit or push needed.'
         return 0
     fi
     if [[ "$changes" != ' M lazy-lock.json' && "$changes" != 'M  lazy-lock.json' ]]; then
